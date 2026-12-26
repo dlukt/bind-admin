@@ -28,16 +28,20 @@ type draftHunk struct {
 }
 
 func (f *draftFile) diff(path string, remaining int) DraftDiff {
-	diff := DraftDiff{Path: path}
-	if remaining == 0 {
-		diff.Truncated = true
-		return diff
-	}
 	var before, after []textSpan
 	if f.config {
 		before, after = f.visibleConfig()
 	} else {
 		before, after = visibleMaster(f.before), visibleMaster(f.after)
+	}
+	return f.diffVisible(path, remaining, before, after)
+}
+
+func (f *draftFile) diffVisible(path string, remaining int, before, after []textSpan) DraftDiff {
+	diff := DraftDiff{Path: path}
+	if remaining == 0 {
+		diff.Truncated = true
+		return diff
 	}
 	var out strings.Builder
 	oldOffset, newOffset, oldLine, newLine := 0, 0, 1, 1

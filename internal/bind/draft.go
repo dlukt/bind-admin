@@ -82,6 +82,7 @@ func (d *Draft) BaseRevisions() []FileRevision { return slices.Clone(d.bases) }
 func (d *Draft) CandidateFiles() []DraftFileEdit { return slices.Clone(d.files) }
 
 type DraftPreview struct {
+	ConfigPath  string
 	Files       []DraftDiff
 	Views       []DraftView
 	Zones       []DraftZone

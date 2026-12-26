@@ -53,9 +53,15 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 		data.MainConfig = inventory.MainConfig
 	}
 	if kind == "" || kind == "files" {
+		if h.grants.Allows(requestIdentity(r).user, editConfiguration) {
+			data.SourceURLs = make(map[string]string)
+		}
 		for _, name := range inventory.Files {
 			if allowed[name] && bindMatch(term, name) {
 				data.Files = append(data.Files, name)
+				if data.SourceURLs != nil && validConfigurationSourcePath(name) && h.bind.CheckConfigSource(inventory, name) == nil {
+					data.SourceURLs[name] = configurationSourceURL(name)
+				}
 			}
 		}
 	}

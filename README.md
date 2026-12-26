@@ -361,7 +361,7 @@ and configure a secondary in Chromium. The test checks refresh, retransfer,
 loaded and copied serials, and transfer results for two views of the same zone.
 Use `make test-bind-secondary BIND_TEST_VARIANT=isc` for the pinned ISC release.
 
-An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` so BIND can finish activation or recovery.
+An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 

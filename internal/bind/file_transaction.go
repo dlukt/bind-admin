@@ -70,6 +70,11 @@ func (b *Instance) applyDraft(ctx context.Context, draft *Draft, activate bool) 
 	if result.TransactionID != "" || !errors.Is(err, ErrDraftConflict) {
 		return result, err
 	}
+	// A replacement source is tied to the exact file and masks the user saw.
+	// Reopen that editor instead of applying the whole-file text to a new base.
+	if draft.preview.ConfigPath != "" {
+		return result, err
+	}
 	current, proposalErr := b.ProposeDraft(ctx, draft.changes...)
 	if proposalErr != nil {
 		return result, errors.Join(err, proposalErr)

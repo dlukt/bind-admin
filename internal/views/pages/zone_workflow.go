@@ -14,6 +14,7 @@ const DraftPreviewID = "bind-draft-preview"
 const NewRRsetRows = 3
 
 type DraftPageData struct {
+	Configuration bool
 	Preview       *bind.DraftPreview
 	Problem       BindProblem
 	Confirmation  string
@@ -23,6 +24,20 @@ type DraftPageData struct {
 	TransactionID string
 	Activation    *bind.DraftActivation
 	Failure       *bind.DraftActivationError
+}
+
+func (d DraftPageData) activatePath() string {
+	if d.Configuration {
+		return layouts.ConfigurationActivatePath
+	}
+	return layouts.DraftActivatePath
+}
+
+func draftActivationMessage(locale localize.Locale, outcome string, configuration bool) string {
+	if configuration && (outcome == "active" || outcome == "restored") {
+		return locale.Text("BindConfigurationDraftOutcome." + outcome)
+	}
+	return locale.Text("BindDraftOutcome." + outcome)
 }
 
 type ZoneDeclarationData struct {
@@ -71,7 +86,7 @@ func zoneViewOption(view bind.DraftView) string { return view.Name + "/" + view.
 func rrsetField(row int, field string) string { return "rrset-" + strconv.Itoa(row) + "-" + field }
 
 const previewDraftSubmit = "if (!$_zonePreviewBusy && !$_zoneActivateBusy) { $_zoneDraftChanged = false; @post('" + layouts.DraftPreviewPath + "', {contentType: 'form', retry: 'never', openWhenHidden: true}) }"
-const activateDraftSubmit = "if (!$_zoneActivateBusy && !$_zonePreviewBusy && !$_zoneDraftChanged) @post('" + layouts.DraftActivatePath + "', {contentType: 'form', retry: 'never', openWhenHidden: true})"
+const activateDraftSubmit = "if (!$_zoneActivateBusy && !$_zonePreviewBusy && !$_zoneDraftChanged) @post(el.action, {contentType: 'form', retry: 'never', openWhenHidden: true})"
 
 func draftButton(removing bool) button.Variant {
 	if removing {

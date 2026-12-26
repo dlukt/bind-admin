@@ -55,6 +55,9 @@ templ ConfigurationResults(locale localize.Locale, data ConfigurationData) {
 								if file == data.MainConfig {
 									<span class="bind-note">{ locale.Text("BindMainFile") }</span>
 								}
+								if href := data.SourceURLs[file]; href != "" {
+									<a class="bind-link" href={ templ.SafeURL(href) } aria-label={ locale.Text("BindConfigurationSourceEdit") + " " + file }>{ locale.Text("BindConfigurationSourceEdit") }</a>
+								}
 							</li>
 						}
 					</ul>
