@@ -22,6 +22,7 @@ type Config struct {
 	ReadRoots       []string
 	WriteRoots      []string
 	Unit            string
+	StatusLog       string
 	Tools           Tools
 	RNDC            RNDCConfig
 }
@@ -108,6 +109,7 @@ func (cfg *Config) pathOptions() []pathOption {
 		{"BIND_RNDC", &cfg.Tools.RNDC},
 		{"BIND_RNDC_CONF", &cfg.RNDC.ConfigFile},
 		{"BIND_RNDC_KEY", &cfg.RNDC.KeyFile},
+		{"BIND_STATUS_LOG", &cfg.StatusLog},
 	}
 }
 
@@ -120,7 +122,7 @@ func (cfg Config) resolved() (Config, error) {
 	cfg.ReadRoots = slices.Clone(cfg.ReadRoots)
 	cfg.WriteRoots = slices.Clone(cfg.WriteRoots)
 	for _, option := range cfg.pathOptions() {
-		if *option.path == "" && (option.name == "BIND_RNDC_CONF" || option.name == "BIND_RNDC_KEY") {
+		if *option.path == "" && (option.name == "BIND_RNDC_CONF" || option.name == "BIND_RNDC_KEY" || option.name == "BIND_STATUS_LOG") {
 			continue
 		}
 		if err := cleanAbsolutePath(option.name, option.path); err != nil {

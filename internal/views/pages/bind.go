@@ -1,0 +1,115 @@
+package pages
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+)
+
+const (
+	ServiceStatusID        = "bind-service-status"
+	ConfigurationResultsID = "bind-configuration-results"
+	ZoneResultsID          = "bind-zone-results"
+	ZoneStatusID           = "bind-zone-status"
+	BindSearchLimit        = 200
+)
+
+type BindProblem struct {
+	Message string
+	Source  bind.Source
+}
+
+type ServiceData struct {
+	Version        string
+	VersionProblem string
+	Status         bind.ServiceStatus
+	StatusProblem  string
+	ShowLoadErrors bool
+	LogProblem     string
+	LoadErrors     []LoadErrorRow
+}
+
+type LoadErrorRow struct {
+	Zone  ZoneRow
+	Error bind.ZoneLoadError
+}
+
+type ConfigurationFilter struct {
+	Query string
+	Kind  string
+}
+
+type ConfigurationView struct {
+	Name      string
+	Class     string
+	Source    bind.Source
+	Implicit  bool
+	Recursion string
+}
+
+type ConfigurationData struct {
+	Filter     ConfigurationFilter
+	Problem    BindProblem
+	MainConfig string
+	Files      []string
+	Includes   []bind.Include
+	Views      []ConfigurationView
+	Directives []bind.DirectiveSummary
+}
+
+func (d ConfigurationData) count() int {
+	return len(d.Files) + len(d.Includes) + len(d.Views) + len(d.Directives)
+}
+
+type ZoneFilter struct {
+	Query string
+	View  string
+	Type  string
+}
+
+type ZonesData struct {
+	Filter  ZoneFilter
+	Problem BindProblem
+	Views   []string
+	Types   []string
+	Zones   []ZoneRow
+}
+
+type ZoneRow struct {
+	ID     bind.ZoneID
+	Type   string
+	Source bind.Source
+	URL    string
+}
+
+type ZoneDetailsData struct {
+	Zone          ZoneRow
+	InView        ZoneRow
+	Status        bind.ZoneStatus
+	StatusProblem string
+	MasterFile    string
+	MasterProblem string
+	Options       []bind.DirectiveSummary
+	Events        bind.ZoneEvents
+	LogProblem    string
+}
+
+func sourceLocation(source bind.Source) string {
+	return source.File + ":" + strconv.Itoa(source.Line) + ":" + strconv.Itoa(source.Column)
+}
+
+func boolLabel(locale localize.Locale, value bool) string {
+	if value {
+		return locale.Text("BindYes")
+	}
+	return locale.Text("BindNo")
+}
+
+func bindTime(locale localize.Locale, at time.Time) string {
+	if locale.Language == "de" {
+		return at.Format("02.01.2006 15:04:05 UTC")
+	}
+	return at.Format("2006-01-02 15:04:05 UTC")
+}

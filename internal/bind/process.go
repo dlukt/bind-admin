@@ -88,6 +88,10 @@ func (w outputWriter) Write(data []byte) (int, error) {
 
 // Status requests the status of the configured RNDC connection.
 func (b *Instance) Status(ctx context.Context) (string, error) {
+	return b.runRNDC(ctx, "status")
+}
+
+func (b *Instance) runRNDC(ctx context.Context, command ...string) (string, error) {
 	cfg := b.cfg.RNDC
 	dir := "/"
 	var args []string
@@ -110,7 +114,7 @@ func (b *Instance) Status(ctx context.Context) (string, error) {
 	if cfg.Port != 0 {
 		args = append(args, "-p", strconv.Itoa(int(cfg.Port)))
 	}
-	result, err := b.runner.run(ctx, dir, b.cfg.Tools.RNDC, append(args, "status")...)
+	result, err := b.runner.run(ctx, dir, b.cfg.Tools.RNDC, append(args, command...)...)
 	return result.stdout, err
 }
 

@@ -39,6 +39,9 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 		}, h.sectionPage(section)))
 	}
 
+	mux.HandleFunc("GET "+layouts.ZoneDetailPath, h.authorize(endpoint{
+		rule: sectionAccess["/zones"], action: journal.ViewPage,
+	}, h.zoneDetail))
 	h.registerAdministration(mux)
 
 	login := endpoint{
@@ -79,15 +82,16 @@ func (h *handler) renderSection(
 ) {
 	page := h.applicationPage(r, section, status, message)
 	switch section.Path {
+	case "/", "/operations":
+		h.renderService(w, r, page, status)
+	case "/configuration":
+		h.renderConfiguration(w, r, page, status)
+	case "/zones":
+		h.renderZones(w, r, page, status)
 	case layouts.AdministrationPath:
 		h.renderAdministration(w, r, page, status, pages.UserForm{})
-		return
 	case layouts.JournalPath:
 		h.renderJournal(w, r, page, status)
-		return
-	}
-	if err := renderDocument(w, r, page.Locale, status, pages.Section(page)); err != nil {
-		h.audit(r, requestIdentity(r).user.ID, sectionAccess[section.Path].Object, journal.ViewPage, journal.Failed)
 	}
 }
 

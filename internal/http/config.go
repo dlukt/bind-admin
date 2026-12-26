@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/bind"
 )
 
 // Config is the HTTP configuration. BaseURL is the public origin, and
@@ -17,6 +18,7 @@ type Config struct {
 	BaseURL      string
 	TrustedProxy netip.Addr
 	ReadGrants   access.Grants
+	BIND         *bind.Instance // The entry point owns the instance lifetime.
 }
 
 // ConfigFromEnv reads the listen address, public origin, proxy and read grants.

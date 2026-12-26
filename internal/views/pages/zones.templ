@@ -1,0 +1,205 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ Zones(page layouts.ApplicationPage, data ZonesData) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		<form class="bind-filters" action="/zones" method="get" role="search" aria-label={ page.Locale.Text("BindZoneFilters") } data-dsx-navigate="navigationURL">
+			<div class="bind-fields">
+				@bindSearch(page.Locale, "zone-query", "BindZoneSearch", data.Filter.Query)
+				@zoneFilterSelect(page.Locale, "view", "BindView", data.Filter.View, data.Views)
+				@zoneFilterSelect(page.Locale, "type", "BindZoneType", data.Filter.Type, data.Types)
+			</div>
+			@bindFilterActions(page.Locale, page.Section.Path, data.Filter != (ZoneFilter{}))
+		</form>
+		@ZoneResults(page.Locale, data)
+	}
+}
+
+templ zoneFilterSelect(locale localize.Locale, key, label, selected string, values []string) {
+	<div class="bind-field">
+		<label for={ "zone-" + key }>{ locale.Text(label) }</label>
+		<select id={ "zone-" + key } name={ key }>
+			<option value="">{ locale.Text("BindAll") }</option>
+			for _, value := range values {
+				<option value={ value } selected?={ selected == value }>{ value }</option>
+			}
+		</select>
+	</div>
+}
+
+templ ZoneResults(locale localize.Locale, data ZonesData) {
+	<div id={ ZoneResultsID } class="bind-stack">
+		if data.Problem.Message != "" {
+			@bindIssue(locale, data.Problem)
+		} else if len(data.Zones) == 0 {
+			<p class="application-empty" role="status">{ locale.Text("BindNoZoneMatches") }</p>
+		} else {
+			<p class="bind-note bind-result-count" role="status">
+				<strong>{ strconv.Itoa(len(data.Zones)) }</strong>
+				if len(data.Zones) == 1 {
+					{ locale.Text("BindZoneResultOne") }
+				} else {
+					{ locale.Text("BindZoneResultCount") }
+				}
+			</p>
+			<div class="bind-table-region" tabindex="0" role="region" aria-label={ locale.Text("Zones") }>
+				<table class="bind-table">
+					<thead>
+						<tr>
+							<th scope="col">{ locale.Text("BindZoneName") }</th>
+							<th scope="col">{ locale.Text("BindView") }</th>
+							<th scope="col">{ locale.Text("BindClass") }</th>
+							<th scope="col">{ locale.Text("BindZoneType") }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, zone := range data.Zones {
+							<tr>
+								<th scope="row">
+									<a class="bind-link" href={ templ.SafeURL(zone.URL) }><code>{ zone.ID.Name }</code></a>
+								</th>
+								<td><code>{ zone.ID.View }</code></td>
+								<td><code>{ zone.ID.Class }</code></td>
+								<td><code>{ zone.Type }</code></td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+templ ZoneDetails(page layouts.ApplicationPage, data ZoneDetailsData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ data.Zone.ID.Name }</h1>
+				<p class="bind-note"><code>{ data.Zone.ID.View } · { data.Zone.ID.Class } · { data.Zone.Type }</code></p>
+			</div>
+			<form action={ templ.SafeURL(layouts.ZoneDetailPath) } method="get" data-dsx-navigate="navigationURL">
+				<input type="hidden" name="name" value={ data.Zone.ID.Name }/>
+				<input type="hidden" name="view" value={ data.Zone.ID.View }/>
+				<input type="hidden" name="class" value={ data.Zone.ID.Class }/>
+				<input type="hidden" name="type" value={ data.Zone.Type }/>
+				@bindRefresh(page.Locale)
+			</form>
+		</div>
+		@ZoneDetailsResult(page.Locale, data)
+	}
+}
+
+templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
+	<div id={ ZoneStatusID } class="bind-stack">
+		if data.InView.URL != "" {
+			<p class="bind-note">
+				{ locale.Text("BindSharedDataSource") }
+				<a class="bind-link" href={ templ.SafeURL(data.InView.URL) }><code>{ data.InView.ID.View }</code></a>
+			</p>
+		}
+		<section class="bind-panel" aria-labelledby="bind-zone-live-title">
+			<h2 id="bind-zone-live-title">{ locale.Text("BindLiveZoneStatus") }</h2>
+			if data.StatusProblem != "" {
+				@bindIssue(locale, BindProblem{Message: data.StatusProblem})
+			} else {
+				<dl class="bind-facts">
+					@bindNumber(locale, "BindLoadedSerial", data.Status.Serial)
+					if data.Status.SignedSerial != nil {
+						@bindNumber(locale, "BindSignedSerial", *data.Status.SignedSerial)
+					}
+					@bindDate(locale, "BindLastLoaded", data.Status.Loaded)
+					<div>
+						<dt>{ locale.Text("BindDNSSECSigned") }</dt>
+						<dd>{ boolLabel(locale, data.Status.Signed) }</dd>
+					</div>
+					if data.Status.InlineSigned != nil {
+						<div>
+							<dt>{ locale.Text("BindInlineSigning") }</dt>
+							<dd>{ boolLabel(locale, *data.Status.InlineSigned) }</dd>
+						</div>
+					}
+					if data.Status.KeyMode != "" {
+						<div>
+							<dt>{ locale.Text("BindKeyMaintenance") }</dt>
+							<dd>{ locale.Text("BindKeyMode." + data.Status.KeyMode) }</dd>
+						</div>
+					}
+					@bindDate(locale, "BindNextKeyEvent", data.Status.NextKeyEvent)
+				</dl>
+			}
+		</section>
+		@zoneEvents(locale, data)
+		if data.Zone.Source.File != "" || data.MasterFile != "" || data.MasterProblem != "" {
+			<section class="bind-panel" aria-labelledby="bind-zone-source-title">
+				<h2 id="bind-zone-source-title">{ locale.Text("BindZoneSources") }</h2>
+				<dl class="bind-facts">
+					if data.Zone.Source.File != "" {
+						<div>
+							<dt>{ locale.Text("BindDeclaration") }</dt>
+							<dd><code>{ sourceLocation(data.Zone.Source) }</code></dd>
+						</div>
+					}
+					if data.MasterFile != "" || data.MasterProblem != "" {
+						<div>
+							<dt>{ locale.Text("BindMasterFile") }</dt>
+							<dd>
+								if data.MasterProblem != "" {
+									{ locale.Text(data.MasterProblem) }
+								} else {
+									<code>{ data.MasterFile }</code>
+								}
+							</dd>
+						</div>
+					}
+				</dl>
+			</section>
+		}
+		if len(data.Options) > 0 {
+			@directiveTable(locale, "bind-zone-options-title", "BindEffectiveOptions", data.Options)
+		}
+	</div>
+}
+
+templ zoneEvents(locale localize.Locale, data ZoneDetailsData) {
+	if data.LogProblem != "" || data.Events.LoadError.Reason != "" || data.Events.Transfer.Failed ||
+		data.Events.Transfer.Serial != nil || !data.Status.NextRefresh.IsZero() || !data.Status.Expires.IsZero() {
+		<section class="bind-panel" aria-labelledby="bind-zone-events-title">
+			<h2 id="bind-zone-events-title">{ locale.Text("BindZoneEvents") }</h2>
+			<dl class="bind-facts">
+				@bindDate(locale, "BindNextRefresh", data.Status.NextRefresh)
+				@bindDate(locale, "BindExpires", data.Status.Expires)
+				if data.Events.LoadError.Reason != "" {
+					<div>
+						<dt>{ locale.Text("BindLastLoadError") }</dt>
+						<dd>@bindLoadError(locale, data.Events.LoadError)</dd>
+					</div>
+				}
+				if data.Events.Transfer.Failed || data.Events.Transfer.Serial != nil {
+					<div>
+						<dt>{ locale.Text("BindLastTransfer") }</dt>
+						<dd>
+							if data.Events.Transfer.Failed {
+								{ locale.Text("BindTransferFailed") }
+							} else {
+								{ locale.Text("BindTransferredSerial") } <code>{ strconv.FormatUint(uint64(*data.Events.Transfer.Serial), 10) }</code>
+							}
+							if data.Events.Transfer.Time != "" {
+								<span class="bind-note">{ data.Events.Transfer.Time }</span>
+							}
+						</dd>
+					</div>
+				}
+			</dl>
+			if data.LogProblem != "" {
+				<p class="bind-note">{ locale.Text(data.LogProblem) }</p>
+			}
+		</section>
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dlukt/bind-admin/internal/accounts"
 	"github.com/dlukt/bind-admin/internal/appconfig"
+	"github.com/dlukt/bind-admin/internal/bind"
 	apphttp "github.com/dlukt/bind-admin/internal/http"
 	"github.com/dlukt/bind-admin/internal/journal"
 )
@@ -46,6 +47,16 @@ func run(getenv func(string) string, ready io.Writer) error {
 	if err != nil {
 		return err
 	}
+	bindConfig, err := bind.ConfigFromEnv(getenv)
+	if err != nil {
+		return err
+	}
+	cfg.BIND, err = bind.Open(bindConfig)
+	if err != nil {
+		return err
+	}
+	defer cfg.BIND.Close()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	database := appconfig.DatabaseFromEnv(getenv)

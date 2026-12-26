@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,9 +19,10 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	if chrome == "" {
 		t.Skip("no Chromium found; set CHROME to verify the application layout")
 	}
+	fixture := openBindTestFixture(t)
 	server := httptest.NewUnstartedServer(nil)
 	history := openTestJournal(t)
-	app, err := NewHandler(Config{BaseURL: "http://" + server.Listener.Addr().String()}, openTestAccounts(t),
+	app, err := NewHandler(Config{BaseURL: "http://" + server.Listener.Addr().String(), BIND: fixture.instance}, openTestAccounts(t),
 		history.Recorder(slog.New(slog.DiscardHandler)), history.Search)
 	if err != nil {
 		t.Fatal(err)
@@ -111,8 +113,8 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 		if len(violations) != 0 {
 			t.Fatalf("layout violated the document CSP: %v", violations)
 		}
-		wait(`document.scripts.length === 2 && Array.from(document.scripts).every(
-			script => script.nonce && script.nonce === document.scripts[0].nonce)`)
+		wait(`document.scripts.length === (["/", "/zones", "/zones/detail", "/configuration", "/operations"].includes(location.pathname) ? 3 : 2)
+			&& Array.from(document.scripts).every(script => script.nonce && script.nonce === document.scripts[0].nonce)`)
 	}
 	viewport := func(width, height int, mobile bool) {
 		t.Helper()
@@ -188,6 +190,39 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 		&& !!window.templ?.sidebar`)
 	wait(`document.querySelector("[data-slot=breadcrumb-page]")?.textContent === "Zones"
 		&& document.querySelector("nav a[aria-current=page]")?.getAttribute("href") === "/zones"`)
+	wait(`document.querySelector("form[data-dsx-navigate-active]") && document.querySelectorAll("#bind-zone-results tbody tr").length === 4`)
+	if err := browser.eval(ctx, session, `
+		window.zoneDocumentNonce = document.scripts[0].nonce;
+		document.querySelector("#zone-view").value = "private-public";
+		document.querySelector("#zone-type").value = "primary";
+		document.querySelector("#zone-query").value = "example";
+		document.querySelector("form[role=search]").requestSubmit();
+	`); err != nil {
+		t.Fatal(err)
+	}
+	wait(`location.search === "?q=example&type=primary&view=private-public"
+		&& document.scripts[0].nonce === window.zoneDocumentNonce
+		&& document.querySelectorAll("#bind-zone-results tbody tr").length === 1`)
+	assertCSP()
+	if err := browser.eval(ctx, session, `document.querySelector("#bind-zone-results tbody a").click()`); err != nil {
+		t.Fatal(err)
+	}
+	wait(`location.pathname === "/zones/detail" && document.querySelector("form[data-dsx-navigate-active]")
+		&& document.querySelector("#bind-zone-status").textContent.includes("2402")`)
+	if err := os.WriteFile(filepath.Join(fixture.dir, "serial"), []byte("2403\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := browser.eval(ctx, session, `
+		window.zoneDocumentNonce = document.scripts[0].nonce;
+		document.querySelector("form[data-dsx-navigate]").requestSubmit();
+	`); err != nil {
+		t.Fatal(err)
+	}
+	wait(`document.querySelector("#bind-zone-live-title").parentElement.textContent.includes("2403")
+		&& document.scripts[0].nonce === window.zoneDocumentNonce`)
+	assertCSP()
+	call("Page.navigate", map[string]any{"url": server.URL + "/zones"})
+	wait(`location.pathname === "/zones" && document.readyState === "complete"`)
 
 	openMenu()
 	key("ArrowDown", 40)
@@ -284,6 +319,18 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	key("Enter", 13)
 	wait(`location.pathname === "/configuration" && document.documentElement.lang === "en"
 		&& document.querySelector("[role=status]")?.textContent === "Language saved."`)
+	if err := browser.eval(ctx, session, `
+		document.querySelector("#configuration-kind").value = "directives";
+		document.querySelector("#configuration-query").value = "recursion";
+	`); err != nil {
+		t.Fatal(err)
+	}
+	focus("configuration-query")
+	key("Enter", 13)
+	wait(`location.pathname === "/configuration" && new URLSearchParams(location.search).get("q") === "recursion"
+		&& document.querySelectorAll("#bind-configuration-results tbody tr").length === 1
+		&& document.querySelector("#bind-configuration-results tbody").textContent.includes("recursion")`)
+
 	if err := browser.eval(ctx, session, `document.querySelector(".application-account-fallback summary").focus()`); err != nil {
 		t.Fatal(err)
 	}

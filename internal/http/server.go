@@ -14,6 +14,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/dlukt/bind-admin/assets"
 	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/localize"
 )
@@ -25,6 +26,7 @@ type handler struct {
 	proxy       netip.Addr
 	catalog     *localize.Catalog
 	accounts    AccountStore
+	bind        *bind.Instance
 	grants      access.Grants
 	record      journal.Record
 	readJournal journal.Search
@@ -61,7 +63,7 @@ func newHandler(cfg Config, accounts AccountStore, record journal.Record) (*hand
 	}
 	h := &handler{
 		base: base, proxy: cfg.TrustedProxy.Unmap(), catalog: catalog,
-		accounts: accounts, record: record, grants: cfg.ReadGrants,
+		accounts: accounts, record: record, grants: cfg.ReadGrants, bind: cfg.BIND,
 	}
 	if _, err := rand.Read(h.csrfKey[:]); err != nil {
 		return nil, err

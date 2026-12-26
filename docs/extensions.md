@@ -702,8 +702,9 @@ The client does not accept an arbitrary host, fragment, or the internal
 `datastar` signal parameter as a canonical URL. Query strings are
 server-authored, not guessed from form input.
 
-`popstate` deliberately performs a **full document reload** so the URL,
-input values, list, count, errors, and canonical link always agree. This
+When browser history changes the route or query, the extension performs a
+**full document reload** so the URL, input values, list, count, errors, and
+canonical link always agree. Fragment links support ordinary in-page focus. This
 does not preserve client-only DOM state or implement a SPA router; normal
 links and page refresh work unchanged.
 

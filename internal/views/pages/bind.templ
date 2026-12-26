@@ -1,0 +1,176 @@
+package pages
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/icon"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ BindService(page layouts.ApplicationPage, data ServiceData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			<form action={ templ.SafeURL(page.Section.Path) } method="get" data-dsx-navigate="navigationURL">
+				@bindRefresh(page.Locale)
+			</form>
+		</div>
+		@ServiceStatus(page.Locale, data)
+		if page.Section.Path == "/" {
+			@sectionLinks(page)
+		}
+	}
+}
+
+templ ServiceStatus(locale localize.Locale, data ServiceData) {
+	<div id={ ServiceStatusID } class="bind-stack">
+		<section class="bind-panel" aria-labelledby="bind-service-title">
+			<div class="bind-panel-heading">
+				<h2 id="bind-service-title">{ locale.Text("BindService") }</h2>
+				if data.StatusProblem == "" {
+					<span class="bind-service-up" role="status">{ locale.Text("BindRunning") }</span>
+				}
+			</div>
+			if data.StatusProblem != "" {
+				@bindIssue(locale, BindProblem{Message: data.StatusProblem})
+			}
+			if data.Status.ReloadFailed {
+				@bindIssue(locale, BindProblem{Message: "BindReloadFailed"})
+			} else if data.Status.ReloadInProgress {
+				<p class="bind-note" role="status">{ locale.Text("BindReloadInProgress") }</p>
+			}
+			<dl class="bind-facts">
+				<div>
+					<dt>{ locale.Text("BindInstalledVersion") }</dt>
+					<dd>
+						if data.VersionProblem == "" {
+							<code>{ data.Version }</code>
+						} else {
+							<span class="bind-note">{ locale.Text(data.VersionProblem) }</span>
+						}
+					</dd>
+				</div>
+				if data.Status.Zones != nil {
+					@bindNumber(locale, "BindLoadedZoneCount", *data.Status.Zones)
+				}
+				@bindDate(locale, "BindStarted", data.Status.Started)
+				@bindDate(locale, "BindConfigured", data.Status.LastConfigured)
+			</dl>
+		</section>
+		if data.Status.TransfersRunning != nil || data.Status.TransfersQueued != nil || data.Status.FirstRefresh != nil {
+			<section class="bind-panel" aria-labelledby="bind-transfer-title">
+				<h2 id="bind-transfer-title">{ locale.Text("BindTransfers") }</h2>
+				<dl class="bind-facts">
+					if data.Status.TransfersRunning != nil {
+						@bindNumber(locale, "BindTransfersRunning", *data.Status.TransfersRunning)
+					}
+					if data.Status.TransfersQueued != nil {
+						@bindNumber(locale, "BindTransfersQueued", *data.Status.TransfersQueued)
+					}
+					if data.Status.FirstRefresh != nil {
+						@bindNumber(locale, "BindFirstRefresh", *data.Status.FirstRefresh)
+					}
+				</dl>
+			</section>
+		}
+		if data.ShowLoadErrors {
+			<section class="bind-panel" aria-labelledby="bind-load-errors-title">
+				<h2 id="bind-load-errors-title">{ locale.Text("BindLoadErrors") }</h2>
+				if data.LogProblem != "" {
+					<p class="bind-note">{ locale.Text(data.LogProblem) }</p>
+				} else if len(data.LoadErrors) == 0 {
+					<p class="bind-note">{ locale.Text("BindNoLoadErrors") }</p>
+				} else {
+					<ul class="bind-errors">
+						for _, entry := range data.LoadErrors {
+							<li>
+								<a class="bind-link" href={ templ.SafeURL(entry.Zone.URL) }><code>{ entry.Zone.ID.Name }</code></a>
+								<span class="bind-note">{ entry.Zone.ID.View } · { entry.Zone.ID.Class }</span>
+								@bindLoadError(locale, entry.Error)
+							</li>
+						}
+					</ul>
+				}
+			</section>
+		}
+	</div>
+}
+
+templ bindRefresh(locale localize.Locale) {
+	@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+		@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		{ locale.Text("BindRefresh") }
+	}
+	@bindNavigationStatus(locale)
+}
+
+templ bindNavigationStatus(locale localize.Locale) {
+	<p
+		class="bind-note bind-navigation-status"
+		role="status"
+		data-dsx-navigation-status
+		data-dsx-navigation-loading={ locale.Text("BindLoading") }
+		data-dsx-navigation-error={ locale.Text("BindUpdateFailed") }
+	></p>
+}
+
+templ bindSearch(locale localize.Locale, id, label, value string) {
+	<div class="bind-field">
+		<label for={ id }>{ locale.Text(label) }</label>
+		@input.Input(input.Props{
+			ID: id, Type: "search", Name: "q", Value: value,
+			Attributes: templ.Attributes{"maxlength": strconv.Itoa(BindSearchLimit), "spellcheck": "false"},
+		})
+	</div>
+}
+
+templ bindFilterActions(locale localize.Locale, route string, active bool) {
+	<div class="bind-actions">
+		@button.Button(button.Props{Type: button.TypeSubmit}) {
+			{ locale.Text("BindApplyFilters") }
+		}
+		<a class="bind-link" href={ templ.SafeURL(route) } hidden?={ !active } data-dsx-navigation-sync="hide-without-query">
+			{ locale.Text("BindClearFilters") }
+		</a>
+		@bindNavigationStatus(locale)
+	</div>
+}
+
+templ bindIssue(locale localize.Locale, problem BindProblem) {
+	<p class="bind-issue" role="status">
+		{ locale.Text(problem.Message) }
+		if problem.Source.File != "" {
+			<code>{ sourceLocation(problem.Source) }</code>
+		}
+	</p>
+}
+
+templ bindNumber(locale localize.Locale, label string, n uint32) {
+	<div>
+		<dt>{ locale.Text(label) }</dt>
+		<dd class="bind-number">{ strconv.FormatUint(uint64(n), 10) }</dd>
+	</div>
+}
+
+templ bindDate(locale localize.Locale, label string, at time.Time) {
+	if !at.IsZero() {
+		<div>
+			<dt>{ locale.Text(label) }</dt>
+			<dd><time datetime={ at.Format(time.RFC3339) }>{ bindTime(locale, at) }</time></dd>
+		</div>
+	}
+}
+
+templ bindLoadError(locale localize.Locale, event bind.ZoneLoadError) {
+	<span class="bind-event">
+		{ locale.Text("BindLoadError." + event.Reason) }
+		if event.Time != "" {
+			<span class="bind-note">{ event.Time }</span>
+		}
+	</span>
+}

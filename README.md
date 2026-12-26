@@ -79,8 +79,11 @@ receive access to the configuration and zones sections.
 ```
 
 An entry with an `id` grants that specific object as well as access to its
-section. Each individual object uses its canonical ID for authorization. A
-section grant permits opening its overview.
+section. A configuration file ID is its resolved absolute path. A zone ID has
+the form `view/CLASS/absolute-name.`, for example
+`internal/IN/example.test.`. Use `_default` for the implicit view and URL
+path-escape a view or DNS name containing a slash. A section grant permits
+opening its overview. Add object grants to populate it.
 
 The service writes changes and failed actions to the database and emits the
 same structured events as JSON on stderr. Each event records the actor, time,
@@ -132,6 +135,7 @@ for the service user and private permissions, such as mode `0700`.
 | `BIND_RNDC_CONF` | Installed `rndc` default | Explicit operator-managed `rndc.conf`. |
 | `BIND_RNDC_KEY` | Installed `rndc` default | Fallback key file for `rndc` when it runs without a configuration file. |
 | `BIND_RNDC_SERVER`, `BIND_RNDC_PORT` | Installed `rndc` defaults | Optional control host or IP address and port. |
+| `BIND_STATUS_LOG` | | Optional absolute path to a BIND text log inside a readable root. |
 | `BIND_UNIT` | `named.service` | Configured systemd service unit. |
 
 Use absolute BIND paths. A relative `BIND_ADMIN_STATE_DIR` is resolved from the
@@ -147,6 +151,22 @@ credentials through the configured file. Relative includes in an explicit
 `BIND_RNDC_CONF` use that file's directory. Each tool process has a five-second
 deadline and a 64 KiB combined stdout and stderr limit.
 [`rndc` manual](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#rndc-name-server-control-utility)
+
+Open **Overview** or **Operations** to see the installed version, RNDC status
+and incoming transfer counts. **Configuration** lists readable files, include
+positions, views and selected directives. **Zones** filters the inventory by
+name, view and type. Open a row to see its loaded SOA serial, transfer schedule
+and DNSSEC status in that class and view. Configuration and live status can
+differ after a failed reload.
+[BIND `rndc zonestatus`](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#cmdoption-rndc-arg-zonestatus)
+
+For recent zone load failures and transfer results, point `BIND_STATUS_LOG`
+at a BIND file channel receiving the `zoneload` and `xfer-in` categories.
+Set the channel's severity to `info` and use `print-time iso8601-utc;` for
+timestamps. BIND Admin reads the last 256 KiB from that file, which may be
+empty after rotation. The app extracts recognized, view-specific events and
+safe fields. It needs read permission on the file and search permission on
+its directory. Include the directory in `BIND_READ_ROOTS`.
 
 ## Project layout
 
