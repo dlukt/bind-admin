@@ -287,10 +287,11 @@ Proxy-Adresse, den Host und den Protokollheader. Sitzungscookies erhalten
 unter HTTPS das Attribut `Secure`.
 [nginx-Proxy-Modul](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
 
-Für `POST /zones/activate` wartet die Beispielkonfiguration mit
-`proxy_read_timeout 180s` bis zu drei Minuten auf Daten vom Webdienst.
-Der Dienst sendet das Ergebnis nach der Aktivierung oder Wiederherstellung.
-Übernimm diese Frist für die Route auch bei eigener Proxy-Konfiguration.
+Für `POST /zones/activate` und `POST /configuration/activate` wartet die
+Beispielkonfiguration mit `proxy_read_timeout 180s` bis zu drei Minuten auf
+Daten vom Webdienst. Der Dienst sendet das Ergebnis nach der Aktivierung
+oder Wiederherstellung. Übernimm diese Frist für beide Routen auch bei
+eigener Proxy-Konfiguration.
 [nginx-Dokumentation zu proxy_read_timeout](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout)
 
 ## Manuelle Wiederherstellung

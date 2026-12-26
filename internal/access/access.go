@@ -97,7 +97,7 @@ func (g Grants) Allows(user core.UserPublic, rule Rule) bool {
 	case Edit:
 		return admin && (rule.Object.Kind == Configuration || rule.Object.Kind == Zones)
 	case Operate:
-		return admin && (rule.Object.Kind == Operations || rule.Object.Kind == Zones)
+		return admin && (rule.Object.Kind == Operations || rule.Object.Kind == Zones || rule.Object.Kind == Configuration)
 	case ManageAccounts:
 		return admin && rule.Object.Kind == Administration
 	case ReadJournal:

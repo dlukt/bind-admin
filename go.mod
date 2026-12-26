@@ -22,6 +22,7 @@ require (
 	github.com/miekg/dns v1.1.72
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/pressly/goose/v3 v3.30.2
+	github.com/sergi/go-diff v1.4.5
 	github.com/starfederation/datastar-go v1.2.2
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
