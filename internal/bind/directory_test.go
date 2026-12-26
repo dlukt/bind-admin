@@ -10,7 +10,7 @@ import (
 func TestIncludePathsFollowWorkingDirectory(t *testing.T) {
 	cfg := testConfig(t)
 	conf := makeDir(t, cfg.WorkDir, "includes")
-	work := makeDir(t, cfg.WorkDir, "named work dir")
+	work := makeDir(t, cfg.WorkDir, `named\ work dir`)
 	writeFile(t, cfg.MainConfig, `
 # This include is relative to the initial working directory.
 include /* comment */ "includes/site.conf";
@@ -45,7 +45,7 @@ func TestIncludesRejectPathsOutsideReadGrants(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			writeFile(t, cfg.MainConfig, "# comment\ninclude \""+name+"\";\n")
 			_, err := instance.WorkingDirectory(t.Context())
-			if !errors.Is(err, ErrOutsideRoots) || !strings.Contains(err.Error(), "named.conf:2: include") {
+			if !errors.Is(err, ErrOutsideRoots) || !strings.Contains(err.Error(), "named.conf:2:1: include") {
 				t.Fatalf("include error = %v, want positioned path denial", err)
 			}
 		})
