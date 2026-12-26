@@ -27,6 +27,8 @@ github.com/deicod/auth v1.4.1 h1:Ks81cPJkXQAiRgbmrIpqngYOUafilUsvjGwPVDHUJbA=
 github.com/deicod/auth v1.4.1/go.mod h1:SLQJAh5DfF349Fb6ES/tsbS2OyFx2TmXWLu7lgxFVHc=
 github.com/dlukt/namedconf v0.0.0-20250817164227-ab17a41b7fe1 h1:a7/Ge1b4Z5+f3AH/wFxbe3djsUwgdbmc9a28ju1kTWk=
 github.com/dlukt/namedconf v0.0.0-20250817164227-ab17a41b7fe1/go.mod h1:ecqUavgTZxb+SmzMB4gebWxLOo/+GGsHa0gRMTBGAvE=
+github.com/dlukt/namedzone v0.0.0-20250817175311-0d907e769473 h1:iu56QKupUBKYWzGh2iPPDl9ZrJebipR2Sj8Uhg7I/3o=
+github.com/dlukt/namedzone v0.0.0-20250817175311-0d907e769473/go.mod h1:3B12EARm3rdrqJRYxM0PF4HqgPootS1KU1JeCagcLEg=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/evanw/esbuild v0.28.2 h1:A2uETn4jrQTcXaT/shwTDTYBxDjl7fV7nXmUrJxfA2w=
@@ -63,6 +65,8 @@ github.com/mattn/go-colorable v0.1.16 h1:+2YjeAe7xP1OQbZW1jERPWWCDLlNqFNCvjiqGiA
 github.com/mattn/go-colorable v0.1.16/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
+github.com/miekg/dns v1.1.72 h1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=
+github.com/miekg/dns v1.1.72/go.mod h1:+EuEPhdHOsfk6Wk5TT2CzssZdqkmFhf8r+aVyDEToIs=
 github.com/natefinch/atomic v1.0.1 h1:ZPYKxkqQOx3KZ+RsbnP/YsgvxWQPGxjC0oBt2AhwV0A=
 github.com/natefinch/atomic v1.0.1/go.mod h1:N/D/ELrljoqDyT3rZrsUmtsuzvHkeB/wWjHV22AZRbM=
 github.com/ncruces/go-strftime v1.2.1 h1:jx1Vc1RRtQte545XZ6QqvYZApf0wehMS4LAiDo/ODVo=

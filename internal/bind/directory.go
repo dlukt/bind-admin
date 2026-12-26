@@ -1,18 +1,18 @@
 package bind
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/dlukt/namedconf"
 )
 
 var (
-	errConfigSyntax = errors.New("invalid include or directory directive")
+	errConfigSyntax = errors.New("invalid configuration syntax")
 	errIncludeCycle = errors.New("configuration include cycle")
 	errConfigLimit  = errors.New("configuration exceeds the include limits")
 )
@@ -25,23 +25,11 @@ const (
 // WorkingDirectory reads the directory directive in BIND's parse order, so
 // relative includes use the directory active when BIND encounters them.
 func (b *Instance) WorkingDirectory(ctx context.Context) (string, error) {
-	scan := directoryScan{
-		instance:  b,
-		directory: b.cfg.WorkDir,
-		active:    make(map[string]bool),
-		remaining: configReadLimit,
-	}
-	if err := scan.file(ctx, b.cfg.MainConfig, topLevel); err != nil {
-		return "", err
-	}
-	path, err := b.read.resolve(b.cfg.WorkDir, scan.directory)
+	scan, err := b.scanConfig(ctx)
 	if err != nil {
 		return "", err
 	}
-	if !path.info.IsDir() {
-		return "", errPathType
-	}
-	return path.absolute(), nil
+	return scan.directory, nil
 }
 
 type configScope uint8
@@ -49,86 +37,221 @@ type configScope uint8
 const (
 	topLevel configScope = iota
 	optionsBlock
+	declarationBlock
 	otherBlock
 )
 
-type directoryScan struct {
+type configFile struct {
+	path   string
+	syntax *namedconf.File
+	lines  []int
+	size   int64
+}
+
+func (f *configFile) source(start, end int) Source {
+	line := sort.SearchInts(f.lines, start+1)
+	return Source{
+		File: f.path, Offset: start, End: end,
+		Line: line, Column: start - f.lines[line-1] + 1,
+	}
+}
+
+type configStatement struct {
+	file *configFile
+	node *namedconf.Stmt
+	body []configStatement
+}
+
+func (s configStatement) source() Source {
+	head := skipTrivia(s.node.HeadRaw)
+	start := s.node.Start() + len(s.node.HeadRaw) - len(head)
+	return s.file.source(start, s.node.End())
+}
+
+func (s configStatement) problem(err error) error {
+	return &ConfigError{Source: s.source(), Directive: s.node.Keyword, Err: err}
+}
+
+type configScan struct {
 	instance  *Instance
 	directory string
 	active    map[string]bool
 	remaining int64
 	set       bool
+
+	main       string
+	files      map[string]*configFile
+	paths      []string
+	includes   []Include
+	statements []configStatement
 }
 
-func (s *directoryScan) file(ctx context.Context, name string, scope configScope) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
+	scan := &configScan{
+		instance:  b,
+		directory: b.cfg.WorkDir,
+		active:    make(map[string]bool),
+		remaining: configReadLimit,
+		files:     make(map[string]*configFile),
 	}
+	stmts, err := scan.file(ctx, b.cfg.MainConfig, topLevel, 0)
+	if err != nil {
+		return nil, err
+	}
+	scan.statements = stmts
+	path, err := b.read.resolve(b.cfg.WorkDir, scan.directory)
+	if err == nil && !path.info.IsDir() {
+		err = errPathType
+	}
+	if err != nil {
+		return nil, &ConfigError{Source: scan.files[scan.main].source(0, 0), Directive: "directory", Err: err}
+	}
+	scan.directory = path.absolute()
+	return scan, nil
+}
+
+func (s *configScan) readFile(name string) (*configFile, error) {
 	if len(s.active) == includeDepth || s.remaining <= 0 {
-		return errConfigLimit
+		return nil, errConfigLimit
 	}
 	file, path, err := s.instance.OpenRead(s.directory, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
 	if s.active[path] {
-		return errIncludeCycle
+		return nil, errIncludeCycle
 	}
-	s.active[path] = true
-	defer delete(s.active, path)
 
-	data, err := io.ReadAll(io.LimitReader(file, s.remaining+1))
-	if err != nil {
-		return err
+	parsed := s.files[path]
+	if parsed == nil {
+		data, err := io.ReadAll(io.LimitReader(file, s.remaining+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(data)) > s.remaining {
+			return nil, errConfigLimit
+		}
+		parsed, err = parseConfigFile(path, data)
+		if err != nil {
+			return nil, err
+		}
+		s.files[path] = parsed
+		s.paths = append(s.paths, path)
 	}
-	s.remaining -= int64(len(data))
+	s.remaining -= parsed.size
 	if s.remaining < 0 {
-		return errConfigLimit
+		return nil, errConfigLimit
 	}
-	parsed, err := namedconf.Parse(data)
-	if err != nil {
-		return errConfigSyntax
-	}
-	return s.statements(ctx, parsed.Nodes, scope, path, data)
+	return parsed, nil
 }
 
-func (s *directoryScan) statements(ctx context.Context, nodes []namedconf.Node, scope configScope, path string, data []byte) error {
+func parseConfigFile(path string, data []byte) (*configFile, error) {
+	file := &configFile{path: path, size: int64(len(data)), lines: []int{0}}
+	for offset, b := range data {
+		if b == '\n' {
+			file.lines = append(file.lines, offset+1)
+		}
+	}
+	if err := file.validateSyntax(string(data)); err != nil {
+		return nil, err
+	}
+	tree, err := namedconf.Parse(data)
+	if err != nil {
+		return nil, &ConfigError{Source: file.source(0, 0), Err: errConfigSyntax}
+	}
+	file.syntax = tree
+	return file, nil
+}
+
+func (s *configScan) file(ctx context.Context, name string, scope configScope, include int) ([]configStatement, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	file, err := s.readFile(name)
+	if err != nil {
+		var diagnostic *ConfigError
+		if errors.As(err, &diagnostic) {
+			return nil, err
+		}
+		if include != 0 {
+			return nil, &ConfigError{Source: s.includes[include-1].Source, Directive: "include", Err: err}
+		}
+		return nil, &ConfigError{Source: Source{File: name, Line: 1, Column: 1}, Err: err}
+	}
+	if include == 0 {
+		s.main = file.path
+	} else {
+		s.includes[include-1].Target = file.path
+	}
+	s.active[file.path] = true
+	defer delete(s.active, file.path)
+	return s.walk(ctx, file, file.syntax.Nodes, scope, include)
+}
+
+func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedconf.Node, scope configScope, include int) ([]configStatement, error) {
+	var statements []configStatement
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		stmt, ok := node.(*namedconf.Stmt)
 		if !ok {
 			continue
 		}
-		switch {
-		case stmt.Keyword == "include":
-			name, err := directivePath(stmt)
-			if err == nil {
-				err = s.file(ctx, name, scope)
-			}
+		current := configStatement{file: file, node: stmt}
+		if stmt.Keyword == "include" && current.isInclude(scope) {
+			name, err := current.path()
 			if err != nil {
-				return directiveError(path, data, stmt, err)
+				return nil, current.problem(err)
 			}
-		case stmt.Keyword == "directory" && scope == optionsBlock:
-			if err := s.setDirectory(stmt); err != nil {
-				return directiveError(path, data, stmt, err)
+			s.includes = append(s.includes, Include{Source: current.source(), Name: name, Parent: include})
+			nested, err := s.file(ctx, name, scope, len(s.includes))
+			if err != nil {
+				return nil, err
 			}
-		case stmt.HasBlock:
-			childScope := otherBlock
-			if stmt.Keyword == "options" && scope == topLevel {
-				childScope = optionsBlock
-			}
-			if err := s.statements(ctx, stmt.Body, childScope, path, data); err != nil {
-				return err
+			statements = append(statements, nested...)
+			continue
+		}
+		if stmt.Keyword == "directory" && scope == optionsBlock {
+			if err := s.setDirectory(current); err != nil {
+				return nil, current.problem(err)
 			}
 		}
+		if stmt.HasBlock {
+			childScope := otherBlock
+			switch {
+			case stmt.Keyword == "options" && scope == topLevel:
+				childScope = optionsBlock
+			case stmt.Keyword == "view" && scope == topLevel,
+				stmt.Keyword == "zone" && (scope == topLevel || scope == declarationBlock):
+				childScope = declarationBlock
+			}
+			body, err := s.walk(ctx, file, stmt.Body, childScope, include)
+			if err != nil {
+				return nil, err
+			}
+			current.body = body
+		}
+		statements = append(statements, current)
 	}
-	return nil
+	return statements, nil
 }
 
-func (s *directoryScan) setDirectory(stmt *namedconf.Stmt) error {
-	name, err := directivePath(stmt)
-	if err != nil || s.set {
-		return errConfigSyntax
+func (s configStatement) isInclude(scope configScope) bool {
+	// A bare or quoted name in an address match list can be an ACL named
+	// "include". Included files always have a quoted path argument.
+	keyword, _, _ := nextConfigToken(s.node.HeadRaw)
+	return keyword.kind == 'w' && (scope != otherBlock || s.arguments() != "")
+}
+
+func (s *configScan) setDirectory(stmt configStatement) error {
+	name, err := stmt.path()
+	if err != nil {
+		return err
+	}
+	if s.set {
+		return syntaxError("directory is declared more than once")
 	}
 	dir, err := s.instance.read.resolve(s.directory, name)
 	if err != nil {
@@ -142,57 +265,10 @@ func (s *directoryScan) setDirectory(stmt *namedconf.Stmt) error {
 	return nil
 }
 
-func directiveError(path string, data []byte, stmt *namedconf.Stmt, err error) error {
-	line := 1 + bytes.Count(data[:stmt.Start()], []byte("\n"))
-	head := skipTrivia(stmt.HeadRaw)
-	line += strings.Count(stmt.HeadRaw[:len(stmt.HeadRaw)-len(head)], "\n")
-	return fmt.Errorf("%s:%d: %s: %w", path, line, stmt.Keyword, err)
-}
-
-func directivePath(stmt *namedconf.Stmt) (string, error) {
-	head := skipTrivia(stmt.HeadRaw)
-	if stmt.HasBlock || len(head) < len(stmt.Keyword) {
-		return "", errConfigSyntax
+func absoluteBINDPath(directory, name string) string {
+	if filepath.IsAbs(name) {
+		return name
 	}
-	arg := skipTrivia(head[len(stmt.Keyword):])
-	if !strings.HasPrefix(arg, `"`) {
-		return "", errConfigSyntax
-	}
-
-	var name strings.Builder
-	for i := 1; i < len(arg); i++ {
-		switch arg[i] {
-		case '"':
-			if skipTrivia(arg[i+1:]) != "" || !validPath(name.String()) {
-				return "", errConfigSyntax
-			}
-			return name.String(), nil
-		case '\\':
-			i++
-			if i == len(arg) {
-				return "", errConfigSyntax
-			}
-		}
-		name.WriteByte(arg[i])
-	}
-	return "", errConfigSyntax
-}
-
-func skipTrivia(text string) string {
-	for {
-		text = strings.TrimLeft(text, " \t\r\n\f")
-		switch {
-		case strings.HasPrefix(text, "//"), strings.HasPrefix(text, "#"):
-			_, after, _ := strings.Cut(text, "\n")
-			text = after
-		case strings.HasPrefix(text, "/*"):
-			_, after, ok := strings.Cut(text[2:], "*/")
-			if !ok {
-				return text
-			}
-			text = after
-		default:
-			return text
-		}
-	}
+	// Preserve ".." after a symlink so resolution follows BIND's filesystem walk.
+	return strings.TrimSuffix(directory, string(filepath.Separator)) + string(filepath.Separator) + name
 }

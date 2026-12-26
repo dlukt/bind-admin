@@ -14,7 +14,9 @@ require (
 	github.com/a-h/templ v0.3.1118
 	github.com/deicod/auth v1.4.1
 	github.com/dlukt/namedconf v0.0.0-20250817164227-ab17a41b7fe1
+	github.com/dlukt/namedzone v0.0.0-20250817175311-0d907e769473
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/miekg/dns v1.1.72
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/starfederation/datastar-go v1.2.2
 	golang.org/x/sys v0.51.0
