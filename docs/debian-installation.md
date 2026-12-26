@@ -298,6 +298,16 @@ App-Kommandos beendet sind. Sichere das Zustandsverzeichnis vollständig.
 Für PostgreSQL verwende eine konsistente Datenbanksicherung, etwa mit
 `pg_dump`.
 
+Ein offener Dateivorgang erscheint beim Start im Journal als
+`BIND file transaction needs recovery` mit Unit und Vorgangs-ID. Unter
+`BIND_ADMIN_STATE_DIR/bind-transactions-<Unit>/pending` enthält
+`manifest.json` die Zielpfade, SHA-256-Prüfsummen und die ursprünglichen
+Besitzer, Dateimodi und gegebenenfalls Zugriffs-ACLs. Die Dateien
+`before-*` enthalten die dazugehörigen Originale. Bei einer entfernten
+Zonendeklaration bleibt das Masterfile am bisherigen Pfad und erhält
+ebenfalls eine Sicherung. Der Dienst legt seine Sicherungen im privaten
+Zustandsordner ab. Halte ihn außerhalb der BIND-Lese- und Schreibwurzeln.
+
 1. Stoppe `bind-admin.service` und koordiniere andere Änderungen am
    betroffenen BIND. Bewahre den laufenden DNS-Stand möglichst. Erfasse
    `systemctl status named.service`, das Unit-Journal, den
@@ -332,6 +342,10 @@ Für PostgreSQL verwende eine konsistente Datenbanksicherung, etwa mit
    Authentisierung, die der betroffenen View entspricht. Prüfe das
    `named`-Journal. Starte BIND Admin nach erfolgreich geprüfter
    Wiederherstellung neu und kontrolliere erneut Status und Anmeldung.
+   Archiviere vorher bei gestopptem Webdienst den Ordner `pending` unter
+   einem freien Namen im selben geschützten Verzeichnis. Weitere
+   Dateivorgänge sind bis dahin gesperrt. Abgeschlossene Dateivorgänge
+   archiviert der Dienst dort unter ihrer Vorgangs-ID.
 
 Für eine statische Zone mit Debian-Standardpfaden kann die Ersetzung so
 aussehen. `saved` verweist auf eine geprüfte reguläre Sicherungsdatei mit

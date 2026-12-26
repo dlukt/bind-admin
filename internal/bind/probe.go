@@ -166,6 +166,10 @@ func checkStateDir(path string) error {
 		return err
 	}
 	defer dir.Close()
+	return checkStateRoot(dir)
+}
+
+func checkStateRoot(dir *os.Root) error {
 	info, err := dir.Stat(".")
 	if err != nil {
 		return err

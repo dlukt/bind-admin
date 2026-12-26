@@ -123,6 +123,9 @@ func TestIsolatedBind(t *testing.T) {
 	t.Run("candidate_validation", func(t *testing.T) {
 		testDraftBINDValidation(t, cfg.Tools)
 	})
+	t.Run("file_transaction", func(t *testing.T) {
+		testDraftApplyWithBIND(t, cfg.Tools)
+	})
 
 	for view, serial := range map[string]uint32{"internal": 1, "public": 2} {
 		id, err := NewZoneID(view, "IN", "example.test.")

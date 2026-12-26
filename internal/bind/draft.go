@@ -58,8 +58,12 @@ type Draft struct {
 	files   []DraftFileEdit
 	preview DraftPreview
 
-	configPaths []string
-	masterPaths map[string]string
+	unit            string
+	changes         []DraftChange
+	baseConfigPaths []string
+	configPaths     []string
+	masterPaths     map[string]string
+	retainedMasters map[string]bool
 }
 
 // BaseRevisions contains both edited files and files used as input when
@@ -120,12 +124,13 @@ type draftZonePlan struct {
 }
 
 type draftBuilder struct {
-	instance    *Instance
-	inventory   *Inventory
-	bases       map[string]FileRevision
-	files       map[string]*draftFile
-	remaining   int64
-	masterPaths map[string]string
+	instance        *Instance
+	inventory       *Inventory
+	bases           map[string]FileRevision
+	files           map[string]*draftFile
+	remaining       int64
+	masterPaths     map[string]string
+	retainedMasters map[string]bool
 }
 
 const draftMaxChanges = 64
@@ -144,7 +149,7 @@ func (b *Instance) ProposeDraft(ctx context.Context, changes ...DraftChange) (*D
 	builder := draftBuilder{
 		instance: b, inventory: inv, bases: make(map[string]FileRevision),
 		files: make(map[string]*draftFile), remaining: masterReadLimit,
-		masterPaths: make(map[string]string),
+		masterPaths: make(map[string]string), retainedMasters: make(map[string]bool),
 	}
 	for _, path := range inv.Files {
 		builder.bases[path] = FileRevision{Path: path, Exists: true, Digest: sha256.Sum256([]byte(inv.files[path].text))}
@@ -190,7 +195,10 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 			byZone[id] = plan
 			plans = append(plans, plan)
 		}
-		plan.RRsets = append(plan.RRsets, change.RRsets...)
+		for _, rrset := range change.RRsets {
+			rrset.RData = slices.Clone(rrset.RData)
+			plan.RRsets = append(plan.RRsets, rrset)
+		}
 		if change.Declaration != "" {
 			if plan.Declaration != "" {
 				return nil, ErrDraftConflict
@@ -231,7 +239,7 @@ func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error 
 		plan.hasChange = true
 	}
 	if plan.Declaration == DraftRemove {
-		return d.rememberRemovedMaster(declaration)
+		return d.rememberRemovedMaster(plan.existing.MasterFile.Name, declaration)
 	}
 	return d.planMaster(ctx, plan, declaration.MasterFilePath)
 }
@@ -248,8 +256,11 @@ func (d *draftBuilder) addConfigEdit(edit ConfigFileEdit) {
 	})
 }
 
-func (d *draftBuilder) rememberRemovedMaster(proposal ZoneDeclarationProposal) error {
+func (d *draftBuilder) rememberRemovedMaster(name string, proposal ZoneDeclarationProposal) error {
 	path := proposal.MasterFilePath
+	if err := d.rememberMasterTarget(name, path); err != nil {
+		return err
+	}
 	if !proposal.MasterFileExists {
 		return d.rememberBase(FileRevision{Path: path})
 	}
@@ -270,6 +281,7 @@ func (d *draftBuilder) rememberRemovedMaster(proposal ZoneDeclarationProposal) e
 		return ErrDraftLimit
 	}
 	d.remaining -= size
+	d.retainedMasters[path] = true
 	return d.rememberBase(FileRevision{Path: path, Exists: true, Digest: [sha256.Size]byte(hash.Sum(nil))})
 }
 
@@ -332,11 +344,9 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 
 func (d *draftBuilder) rememberMasterBases(master *MasterFile, newPath string) error {
 	for name, path := range master.targets {
-		name = absoluteBINDPath(d.inventory.WorkingDirectory, name)
-		if prior := d.masterPaths[name]; prior != "" && prior != path {
-			return ErrDraftConflict
+		if err := d.rememberMasterTarget(name, path); err != nil {
+			return err
 		}
-		d.masterPaths[name] = path
 	}
 	for _, name := range master.paths {
 		revision := FileRevision{Path: name, Exists: name != newPath}
@@ -347,6 +357,15 @@ func (d *draftBuilder) rememberMasterBases(master *MasterFile, newPath string) e
 			return err
 		}
 	}
+	return nil
+}
+
+func (d *draftBuilder) rememberMasterTarget(name, path string) error {
+	name = absoluteBINDPath(d.inventory.WorkingDirectory, name)
+	if prior := d.masterPaths[name]; prior != "" && prior != path {
+		return ErrDraftConflict
+	}
+	d.masterPaths[name] = path
 	return nil
 }
 
@@ -394,11 +413,17 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 			}
 		}
 	}
-	draft := &Draft{configPaths: d.candidateConfigPaths()}
+	inv := d.inventory
+	draft := &Draft{
+		unit: d.instance.cfg.Unit, baseConfigPaths: configPaths(inv.MainConfig, inv.WorkingDirectory, inv.Includes),
+		configPaths: d.candidateConfigPaths(), masterPaths: d.masterPaths, retainedMasters: d.retainedMasters,
+	}
+	for _, plan := range plans {
+		draft.changes = append(draft.changes, plan.DraftChange)
+	}
 	if err := d.projectZones(ctx, plans, &draft.preview); err != nil {
 		return nil, err
 	}
-	draft.masterPaths = d.masterPaths
 	previewBytes := 0
 	for _, path := range slices.Sorted(maps.Keys(d.bases)) {
 		base := d.bases[path]
