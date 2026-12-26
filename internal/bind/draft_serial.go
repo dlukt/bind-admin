@@ -146,7 +146,7 @@ func (d *draftBuilder) candidateSOA(ctx context.Context, master *MasterFile) (dr
 	}
 	if len(texts) != 0 {
 		var err error
-		master, err = master.scanCandidate(ctx, texts)
+		master, err = d.scanDraftMaster(ctx, master, texts)
 		if err != nil {
 			return draftSOARecord{}, err
 		}

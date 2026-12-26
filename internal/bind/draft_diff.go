@@ -246,13 +246,19 @@ func visibleMaster(text string) []textSpan {
 			continue
 		}
 		end := first + header.rdataAt
-		switch header.rrtype {
-		case dns.TypeA, dns.TypeAAAA, dns.TypeCNAME, dns.TypeMX, dns.TypeNS, dns.TypePTR, dns.TypeSOA, dns.TypeSRV:
-			if words[end] != `\#` {
-				end = len(stmt.tokens)
-			}
+		if masterRDataVisible(header.rrtype) && words[end] != `\#` {
+			end = len(stmt.tokens)
 		}
 		spans = append(spans, stmt.tokens[:end]...)
 	}
 	return spans
+}
+
+func masterRDataVisible(typ uint16) bool {
+	switch typ {
+	case dns.TypeA, dns.TypeAAAA, dns.TypeCNAME, dns.TypeMX, dns.TypeNS, dns.TypePTR, dns.TypeSOA, dns.TypeSRV:
+		return true
+	default:
+		return false
+	}
 }

@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
@@ -19,10 +20,11 @@ var (
 )
 
 type Instance struct {
-	cfg    Config
-	read   rootSet
-	write  rootSet
-	runner commandRunner
+	cfg             Config
+	read            rootSet
+	write           rootSet
+	runner          commandRunner
+	masterSourceKey [32]byte
 }
 
 // Open pins the approved directories. Unavailable roots remain visible to
@@ -32,12 +34,14 @@ func Open(cfg Config) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Instance{
+	instance := &Instance{
 		cfg:    cfg,
 		read:   openRoots(cfg.ReadRoots),
 		write:  openRoots(cfg.WriteRoots),
 		runner: defaultRunner,
-	}, nil
+	}
+	rand.Read(instance.masterSourceKey[:])
+	return instance, nil
 }
 
 func (b *Instance) Close() error {

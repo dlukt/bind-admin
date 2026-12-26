@@ -1,0 +1,61 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ ZoneSourceEditor(page layouts.ApplicationPage, data ZoneSourceData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ page.Title() }</h1>
+				<p class="bind-note"><code>{ data.Zone.ID.Name } · { data.Zone.ID.View } · { data.Zone.ID.Class }</code></p>
+			</div>
+			<a href={ templ.SafeURL(data.Zone.URL) } class="bind-link">{ page.Locale.Text("BindZoneBackToDetail") }</a>
+		</div>
+		<div class="bind-stack">
+			if len(data.Paths) > 1 || len(data.Paths) > 0 && data.Source.Path == "" {
+				<form class="bind-panel bind-record-search" action={ layouts.ZoneSourcePath } method="get">
+					@zoneIdentity(data.Zone.ID)
+					<input type="hidden" name="type" value={ data.Zone.Type }/>
+					<div class="bind-field">
+						<label for="zone-master-file">{ page.Locale.Text("BindMasterSourceFile") }</label>
+						<select id="zone-master-file" name="source">
+							for _, path := range data.Paths {
+								<option value={ path } selected?={ data.Source.Path == path }>{ path }</option>
+							}
+						</select>
+					</div>
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+						{ page.Locale.Text("BindMasterSourceOpen") }
+					}
+				</form>
+			}
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else {
+				<form class="bind-panel bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit } data-on:input="$_zoneDraftChanged = true">
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					<input type="hidden" name="editor" value="master-source"/>
+					<input type="hidden" name="source-path" value={ data.Source.Path }/>
+					<input type="hidden" name="source-revision" value={ data.Source.Revision }/>
+					@zoneIdentity(data.Zone.ID)
+					<p class="bind-note" id="zone-master-text-help">{ page.Locale.Text("BindMasterSourceHelp") }</p>
+					<div class="bind-field">
+						<label for="zone-master-text">{ page.Locale.Text("BindMasterSourceFile") } <code>{ data.Source.Path }</code></label>
+						if data.Line > 0 {
+							<p class="bind-note">{ page.Locale.Text("BindMasterSourcePosition") } <code>{ strconv.Itoa(data.Line) }</code></p>
+						}
+						<textarea class="bind-master-text" id="zone-master-text" name="master-source" rows="18" wrap="off" spellcheck="false" autocomplete="off" aria-describedby="zone-master-text-help">{ "\n" + data.Source.Text }</textarea>
+					</div>
+					@draftPreviewButton(page.Locale, "BindDraftPreviewAction")
+				</form>
+				@draftFeedback(page.Locale)
+				@DraftPreviewResult(page.Locale, DraftPageData{})
+			}
+		</div>
+	}
+}

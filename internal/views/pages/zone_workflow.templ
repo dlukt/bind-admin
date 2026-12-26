@@ -101,8 +101,15 @@ templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
 	<section class="bind-panel bind-stack" aria-labelledby="bind-rrsets-title">
 		<div class="bind-panel-heading">
 			<h2 id="bind-rrsets-title">{ locale.Text("BindRRsets") }</h2>
-			if data.ExportURL != "" {
-				<a id="zone-export" class="bind-link" href={ templ.SafeURL(data.ExportURL) }>{ locale.Text("BindZoneExport") }</a>
+			if data.ExportURL != "" || data.SourceURL != "" {
+				<div class="bind-actions">
+					if data.SourceURL != "" {
+						<a class="bind-link" href={ templ.SafeURL(data.SourceURL) }>{ locale.Text("BindMasterSourceEdit") }</a>
+					}
+					if data.ExportURL != "" {
+						<a id="zone-export" class="bind-link" href={ templ.SafeURL(data.ExportURL) }>{ locale.Text("BindZoneExport") }</a>
+					}
+				</div>
 			}
 		</div>
 		if data.Problem.Message != "" {
@@ -191,7 +198,12 @@ templ RRsetEditor(page layouts.ApplicationPage, data RRsetEditorData) {
 				<h1>{ page.Title() }</h1>
 				<p class="bind-note"><code>{ data.Zone.ID.Name } · { data.Zone.ID.View } · { data.Zone.ID.Class }</code></p>
 			</div>
-			<a href={ templ.SafeURL(data.Zone.URL) } class="bind-link">{ page.Locale.Text("BindZoneBackToDetail") }</a>
+			<div class="bind-actions">
+				if data.SourceURL != "" {
+					<a href={ templ.SafeURL(data.SourceURL) } class="bind-link">{ page.Locale.Text("BindMasterSourceEdit") }</a>
+				}
+				<a href={ templ.SafeURL(data.Zone.URL) } class="bind-link">{ page.Locale.Text("BindZoneBackToDetail") }</a>
+			</div>
 		</div>
 		<div class="bind-stack">
 			if data.Problem.Message != "" {
@@ -230,23 +242,41 @@ templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
 	if row.Owner != "" {
 		<input type="hidden" name={ rrsetField(index, "original") } value={ row.FormKey() }/>
 	}
-	<div class="bind-fields">
-		<div class="bind-field">
-			<label for={ rrsetField(index, "owner") }>{ locale.Text("BindRRsetOwner") }</label>
-			@input.Input(input.Props{ID: rrsetField(index, "owner"), Name: rrsetField(index, "owner"), Value: row.Owner, Attributes: templ.Attributes{"spellcheck": "false"}})
+	<div class="bind-stack bind-rrset-editor">
+		<div class="bind-fields">
+			<div class="bind-field">
+				<label for={ rrsetField(index, "owner") }>{ locale.Text("BindRRsetOwner") }</label>
+				@input.Input(input.Props{ID: rrsetField(index, "owner"), Name: rrsetField(index, "owner"), Value: row.Owner, Attributes: templ.Attributes{"spellcheck": "false"}})
+			</div>
+			<div class="bind-field">
+				<label for={ rrsetField(index, "editor-type") }>{ locale.Text("BindRRsetType") }</label>
+				<select id={ rrsetField(index, "editor-type") } name={ rrsetField(index, "editor-type") }>
+					<option value="">{ locale.Text("BindRRsetChooseType") }</option>
+					for _, input := range bind.RRsetInputs {
+						<option value={ input.Type } selected?={ input.Type == rrsetEditorType(row) }>{ input.Type }</option>
+					}
+					<option value="syntax" selected?={ rrsetEditorType(row) == "syntax" }>{ locale.Text("BindRRsetSyntax") }</option>
+				</select>
+			</div>
+			<div class="bind-field">
+				<label for={ rrsetField(index, "ttl") }>TTL</label>
+				@input.Input(input.Props{ID: rrsetField(index, "ttl"), Name: rrsetField(index, "ttl"), Type: "number", Value: strconv.FormatUint(uint64(row.TTL), 10), Attributes: templ.Attributes{"min": "0", "max": "2147483647", "step": "1"}})
+			</div>
 		</div>
-		<div class="bind-field">
-			<label for={ rrsetField(index, "type") }>{ locale.Text("BindRRsetType") }</label>
-			@input.Input(input.Props{ID: rrsetField(index, "type"), Name: rrsetField(index, "type"), Value: rrsetEditorType(row), Attributes: templ.Attributes{"spellcheck": "false"}})
+		for _, form := range bind.RRsetInputs {
+			@rrsetTypedFields(locale, row, index, form)
+		}
+		<div class="bind-stack bind-rrset-data" data-rdata-type="syntax">
+			<div class="bind-field">
+				<label for={ rrsetField(index, "type") }>{ locale.Text("BindRRsetSyntaxType") }</label>
+				@input.Input(input.Props{ID: rrsetField(index, "type"), Name: rrsetField(index, "type"), Value: rrsetSyntaxType(row), Attributes: templ.Attributes{"spellcheck": "false"}})
+			</div>
+			<div class="bind-field">
+				<label for={ rrsetField(index, "rdata") }>RDATA</label>
+				<textarea rows="3" name={ rrsetField(index, "rdata") } id={ rrsetField(index, "rdata") } spellcheck="false" aria-describedby={ rrsetField(index, "syntax-help") }>{ strings.Join(row.RData, "\n") }</textarea>
+			</div>
+			<p class="bind-note" id={ rrsetField(index, "syntax-help") }>{ locale.Text("BindRRsetSyntaxHelp") }</p>
 		</div>
-		<div class="bind-field">
-			<label for={ rrsetField(index, "ttl") }>TTL</label>
-			@input.Input(input.Props{ID: rrsetField(index, "ttl"), Name: rrsetField(index, "ttl"), Type: "number", Value: strconv.FormatUint(uint64(row.TTL), 10), Attributes: templ.Attributes{"min": "0", "max": "2147483647", "step": "1"}})
-		</div>
-	</div>
-	<div class="bind-field">
-		<label for={ rrsetField(index, "rdata") }>RDATA</label>
-		<textarea rows="3" name={ rrsetField(index, "rdata") } id={ rrsetField(index, "rdata") } spellcheck="false" aria-describedby="rrset-editor-help">{ strings.Join(row.RData, "\n") }</textarea>
 	</div>
 	if row.Owner != "" {
 		<label class="bind-choice">
@@ -254,6 +284,47 @@ templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
 			{ locale.Text("BindRRsetRemove") }
 		</label>
 	}
+}
+
+templ rrsetTypedFields(locale localize.Locale, row RRsetRow, index int, form bind.RRsetInput) {
+	<div class="bind-stack bind-rrset-data" data-rdata-type={ form.Type }>
+		if form.Type == row.TypeName() {
+			for _, data := range row.RData {
+				@rrsetTypedRecord(locale, index, form, form.Values(data))
+			}
+		}
+		if form.Type != "SOA" || form.Type != row.TypeName() {
+			@rrsetTypedRecord(locale, index, form, nil)
+		}
+		if form.Type != "SOA" && form.Type != "CNAME" {
+			<button class="bind-link" type="button" hidden data-attr:hidden="false" data-on:click={ appendRRsetData }>{ locale.Text("BindRRsetAddValue") }</button>
+			<template>
+				@rrsetTypedRecord(locale, index, form, nil)
+			</template>
+		}
+		if form.Type == "SOA" {
+			<p class="bind-note">{ locale.Text("BindRRsetSOAHelp") }</p>
+		}
+		if form.Type == "TXT" || form.Type == "CAA" {
+			<p class="bind-note">{ locale.Text("BindRRsetTextHelp." + form.Type) }</p>
+		}
+	</div>
+}
+
+templ rrsetTypedRecord(locale localize.Locale, index int, form bind.RRsetInput, values []string) {
+	<fieldset class="bind-fields">
+		<legend class="sr-only">{ form.Type } RDATA</legend>
+		for i, field := range form.Fields {
+			{{ value := "" }}
+			if len(values) > i {
+				{{ value = values[i] }}
+			}
+			<label class="bind-field">
+				<span>{ locale.Text("BindRRsetField." + field.Name) }</span>
+				@input.Input(input.Props{Name: rrsetField(index, form.Type+"-"+field.Name), Value: value, ReadOnly: field.ReadOnly(), Attributes: rrsetInputAttributes(field)})
+			</label>
+		}
+	</fieldset>
 }
 
 templ draftPreviewButton(locale localize.Locale, label string) {

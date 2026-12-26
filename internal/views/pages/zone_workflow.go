@@ -3,6 +3,8 @@ package pages
 import (
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/dlukt/bind-admin/components/button"
 	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/localize"
@@ -19,6 +21,7 @@ type DraftPageData struct {
 	Confirmation  string
 	CSRF          string
 	BackURL       string
+	SourceURL     string
 	ZoneURL       string
 	TransactionID string
 	Activation    *bind.DraftActivation
@@ -38,6 +41,7 @@ type ZoneRecordsData struct {
 	Problem   BindProblem
 	CanEdit   bool
 	ExportURL string
+	SourceURL string
 	PrevURL   string
 	NextURL   string
 }
@@ -49,9 +53,19 @@ type RRsetRow struct {
 }
 
 type RRsetEditorData struct {
+	Zone      ZoneRow
+	Rows      []RRsetRow
+	Problem   BindProblem
+	SourceURL string
+}
+
+type ZoneSourceData struct {
 	Zone    ZoneRow
-	Rows    []RRsetRow
+	Paths   []string
+	Source  bind.EditableMasterSource
 	Problem BindProblem
+	URL     string
+	Line    int
 }
 
 func (row RRsetRow) TypeName() string {
@@ -82,8 +96,34 @@ func rrsetEditorType(row RRsetRow) string {
 	if row.Type == 0 {
 		return ""
 	}
+	typ := row.TypeName()
+	if _, ok := bind.TypedRRsetInput(typ); ok {
+		return typ
+	}
+	return "syntax"
+}
+
+func rrsetSyntaxType(row RRsetRow) string {
+	if row.Type == 0 {
+		return ""
+	}
 	return row.TypeName()
 }
+
+func rrsetInputAttributes(field bind.RRsetInputField) templ.Attributes {
+	attrs := templ.Attributes{"spellcheck": "false", "autocomplete": "off"}
+	if field.Numeric() {
+		attrs["inputmode"] = "numeric"
+	}
+	return attrs
+}
+
+const appendRRsetData = `
+const fields = el.nextElementSibling.content.cloneNode(true);
+const first = fields.querySelector('input');
+fields.querySelectorAll('input').forEach(input => input.removeAttribute('id'));
+el.before(fields);
+first.focus();`
 
 const draftFeedbackEvent = `
 const mode = evt.detail.el.dataset.zoneDraftRequest;

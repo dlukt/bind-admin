@@ -744,6 +744,11 @@ html:has(#application-no-script) .application-script-control {
   font-weight: 400;
 }
 
+.bind-field .bind-master-text {
+  font-family: ui-monospace, monospace;
+  tab-size: 4;
+}
+
 .bind-table-region {
   overflow-x: auto;
 }
@@ -839,6 +844,33 @@ html:has(#application-no-script) .application-script-control {
 .bind-add-rrset[open] > summary,
 .bind-remove[open] > summary {
   margin-bottom: 0.875rem;
+}
+
+.bind-rrset-editor > .bind-rrset-data {
+  display: none;
+}
+
+.bind-rrset-editor:has(option[value="SOA"]:checked) > [data-rdata-type="SOA"],
+.bind-rrset-editor:has(option[value="NS"]:checked) > [data-rdata-type="NS"],
+.bind-rrset-editor:has(option[value="A"]:checked) > [data-rdata-type="A"],
+.bind-rrset-editor:has(option[value="AAAA"]:checked) > [data-rdata-type="AAAA"],
+.bind-rrset-editor:has(option[value="CNAME"]:checked) > [data-rdata-type="CNAME"],
+.bind-rrset-editor:has(option[value="MX"]:checked) > [data-rdata-type="MX"],
+.bind-rrset-editor:has(option[value="TXT"]:checked) > [data-rdata-type="TXT"],
+.bind-rrset-editor:has(option[value="PTR"]:checked) > [data-rdata-type="PTR"],
+.bind-rrset-editor:has(option[value="SRV"]:checked) > [data-rdata-type="SRV"],
+.bind-rrset-editor:has(option[value="CAA"]:checked) > [data-rdata-type="CAA"],
+.bind-rrset-editor:has(option[value="TLSA"]:checked) > [data-rdata-type="TLSA"],
+.bind-rrset-editor:has(option[value="DS"]:checked) > [data-rdata-type="DS"],
+.bind-rrset-editor:has(option[value="SVCB"]:checked) > [data-rdata-type="SVCB"],
+.bind-rrset-editor:has(option[value="HTTPS"]:checked) > [data-rdata-type="HTTPS"],
+.bind-rrset-editor:has(option[value="syntax"]:checked) > [data-rdata-type="syntax"] {
+  display: grid;
+}
+
+.bind-rrset-data > button {
+  justify-self: start;
+  font-size: 0.875rem;
 }
 
 .bind-choice {

@@ -40,6 +40,9 @@ func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			status, result = http.StatusUnprocessableEntity, journal.Failed
 			data.Problem = h.draftProblem(r, err, "BindDraftFailed")
+			if len(changes) == 1 && errors.Is(err, bind.ErrSourceModeRequired) {
+				data.SourceURL = zoneSourcePath(changes[0].Zone, data.Problem.Source.File, data.Problem.Source.Line)
+			}
 			break
 		}
 		preview := draft.Preview()
@@ -167,10 +170,14 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{errMasterAddress, "BindZoneMasterAddressInvalid"},
 		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},
 		{bind.ErrFileTransactionPending, "BindDraftPendingRecovery"},
+		{bind.ErrMasterSourceStale, "BindMasterSourceStale"},
 		{bind.ErrDraftConflict, "BindDraftConflict"},
 		{bind.ErrDraftLimit, "BindDraftLimit"},
 		{bind.ErrDraftValidation, "BindDraftValidationFailed"},
 		{bind.ErrMasterLimit, "BindDraftLimit"},
+		{bind.ErrMasterSourceTarget, "BindMasterSourceUnavailable"},
+		{bind.ErrMasterSourceMask, "BindMasterSourceMask"},
+		{bind.ErrRRsetField, "BindRRsetFieldInvalid"},
 		{bind.ErrZoneExists, "BindDraftZoneExists"},
 		{bind.ErrZoneNotFound, "BindZoneNotFound"},
 		{bind.ErrNotStaticPrimary, "BindDraftStaticOnly"},
@@ -195,6 +202,10 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 			problem.Message = entry.message
 			break
 		}
+	}
+	var field *bind.RRsetFieldError
+	if errors.As(err, &field) {
+		problem.Field = "BindRRsetField." + field.Field
 	}
 	var config *bind.ConfigError
 	var master *bind.MasterFileError
