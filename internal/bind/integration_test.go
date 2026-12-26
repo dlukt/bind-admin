@@ -1,0 +1,86 @@
+//go:build bindintegration
+
+package bind
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestIsolatedBind(t *testing.T) {
+	workDir := os.Getenv("BIND_FIXTURE_DIR")
+	if workDir == "" {
+		t.Skip("run with the isolated BIND fixture through make test-bind")
+	}
+	stateDir := t.TempDir()
+	zoneDir := filepath.Join(workDir, "zones")
+	env := map[string]string{
+		"BIND_NAMED_CONF":        filepath.Join(workDir, "named.conf"),
+		"BIND_WORK_DIR":          workDir,
+		"BIND_MANAGED_ZONES_DIR": zoneDir,
+		"BIND_READ_ROOTS":        workDir,
+		"BIND_WRITE_ROOTS":       zoneDir,
+		"BIND_ADMIN_STATE_DIR":   stateDir,
+		"BIND_RNDC_CONF":         filepath.Join(workDir, "rndc.conf"),
+		"BIND_RNDC_SERVER":       "127.0.0.1",
+		"BIND_RNDC_PORT":         "19530",
+	}
+	if os.Getenv("BIND_TEST_VARIANT") == "isc" {
+		env["BIND_NAMED"] = "/usr/local/sbin/named"
+		env["BIND_NAMED_CHECKCONF"] = "/usr/local/bin/named-checkconf"
+		env["BIND_NAMED_CHECKZONE"] = "/usr/local/bin/named-checkzone"
+		env["BIND_RNDC"] = "/usr/local/sbin/rndc"
+	}
+	cfg, err := ConfigFromEnv(func(name string) string { return env[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := openInstance(t, cfg)
+	report := instance.Probe(t.Context())
+	want := Capabilities{
+		ReadConfiguration:  true,
+		CheckConfiguration: true,
+		CheckZone:          true,
+		ControlStatus:      true,
+		WriteManagedZones:  true,
+		StoreAppState:      true,
+	}
+	if report.Capabilities != want || report.WorkingDir.Path != workDir {
+		t.Fatalf("isolated setup probe = %+v", report)
+	}
+	if !strings.HasPrefix(report.Tools.Named.Version, "9.20.") {
+		t.Fatalf("unexpected named version %q", report.Tools.Named.Version)
+	}
+	if os.Getenv("BIND_TEST_VARIANT") == "isc" && report.Tools.Named.Version != "9.20.32" {
+		t.Fatalf("unexpected ISC reference version %q", report.Tools.Named.Version)
+	}
+	t.Logf("verified setup against BIND %s", report.Tools.Named.Version)
+
+	out, err := instance.Status(t.Context())
+	if err != nil || !strings.Contains(out, "server is up and running") {
+		t.Fatalf("isolated rndc status = %q, %v", out, err)
+	}
+
+	// Verify actual directory permissions and a failed control connection
+	// with the same unprivileged user as the live smoke test.
+	if err := os.Chmod(zoneDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(zoneDir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	cfg.RNDC.Port++
+	cfg.ReadRoots = append(cfg.ReadRoots, filepath.Join(workDir, "missing"))
+	degraded := openInstance(t, cfg).Probe(t.Context())
+	want.WriteManagedZones = false
+	want.ControlStatus = false
+	if degraded.Capabilities != want ||
+		degraded.WriteRoots[0].Problem != "permission denied" ||
+		degraded.ReadRoots[1].Problem != "path does not exist" {
+		t.Fatalf("degraded setup probe = %+v", degraded)
+	}
+}

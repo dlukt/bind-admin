@@ -17,21 +17,6 @@ import (
 
 const bootstrapUsage = "Usage: server bootstrap-admin --email EMAIL --username USERNAME"
 
-func runCommand(args []string, getenv func(string) string, input *os.File, output, prompt io.Writer) error {
-	if len(args) == 0 {
-		return run(getenv, output)
-	}
-	switch args[0] {
-	case "bootstrap-admin":
-		return bootstrapAdmin(args[1:], getenv, input, output, prompt)
-	case "-h", "--help":
-		_, err := fmt.Fprintf(output, "Usage: server\n%s\n", bootstrapUsage)
-		return err
-	default:
-		return errors.New("unknown command. Run server --help for usage")
-	}
-}
-
 func bootstrapAdmin(args []string, getenv func(string) string, input *os.File, output, prompt io.Writer) error {
 	flags := flag.NewFlagSet("bootstrap-admin", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

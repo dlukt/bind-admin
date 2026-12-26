@@ -66,3 +66,5 @@ until probe > smoke.log 2>&1; do
     sleep 0.2
 done
 cat smoke.log
+
+BIND_FIXTURE_DIR="$workdir" /opt/bind-test/bind.test -test.run '^TestIsolatedBind$' -test.v
