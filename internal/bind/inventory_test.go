@@ -177,8 +177,12 @@ func requireZone(t *testing.T, inv *Inventory, id ZoneID) Zone {
 func assertOption(t *testing.T, options OptionSet, name, file, arguments string) {
 	t.Helper()
 	found := options[name]
-	if len(found) != 1 || found[0].Source.File != file || found[0].Arguments() != arguments {
-		t.Errorf("%s = %+v, want %q at %s", name, found, arguments, file)
+	if len(found) != 1 {
+		t.Errorf("%s has %d values, want one", name, len(found))
+		return
+	}
+	if got := found[0].Arguments(); found[0].Source.File != file || got != arguments {
+		t.Errorf("%s = %q at %s, want %q at %s", name, got, found[0].Source.File, arguments, file)
 	}
 }
 
@@ -212,6 +216,113 @@ zone "unconfigured.example" { type forward; };
 	unset := requireZone(t, inv, ZoneID{View: DefaultView, Class: "IN", Name: "unconfigured.example."})
 	if len(unset.EffectiveOptions["forwarders"]) != 0 {
 		t.Errorf("forward zone without forwarders inherited the global list")
+	}
+}
+
+func TestInventoryDistinctRootZoneDeclarations(t *testing.T) {
+	cfg := testConfig(t)
+	writeFile(t, cfg.MainConfig, `
+zone "." { type hint; file "hints"; };
+zone "@" { type forward; };
+zone "." { type redirect; file "redirect"; };
+`)
+	inv, err := openInstance(t, cfg).Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	zones := inv.FindZones(ZoneID{View: DefaultView, Class: "IN", Name: "."})
+	if len(zones) != 3 || zones[0].Type != namedzone.ZoneHint ||
+		zones[1].Type != namedzone.ZoneForward || zones[2].Type != namedzone.ZoneRedirect {
+		t.Fatalf("root zone declarations = %+v", zones)
+	}
+}
+
+func TestInventoryUsesOrdinaryRootZoneAsSharedSource(t *testing.T) {
+	cfg := testConfig(t)
+	writeFile(t, cfg.MainConfig, `
+view "primary" {
+	zone "." { type hint; file "hints"; };
+	zone "." { type primary; file "root.db"; };
+};
+view "alias" {
+	zone "." { in-view "primary"; };
+};
+`)
+	inv, err := openInstance(t, cfg).Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := requireZone(t, inv, ZoneID{View: "alias", Class: "IN", Name: "."})
+	assertOption(t, alias.EffectiveOptions, "file", cfg.MainConfig, `"root.db"`)
+}
+
+func TestInventoryOpaqueParameters(t *testing.T) {
+	cfg := testConfig(t)
+	source := `
+dyndb sample "sample.so" { example.nil. arpa. };
+view "Site" {
+	plugin query "sample.so" { header { values here } };
+	dyndb other "sample.so" { include "module.conf"; example.nil. arpa. };
+	zone example.test { type primary; file "db"; };
+};
+`
+	writeFile(t, cfg.MainConfig, source)
+	instance := openInstance(t, cfg)
+	if _, err := instance.WorkingDirectory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := instance.Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireZone(t, inv, ZoneID{View: "Site", Class: "IN", Name: "example.test."})
+	if len(inv.Includes) != 0 {
+		t.Fatalf("module parameters produced include edges: %+v", inv.Includes)
+	}
+	assertOption(t, inv.Views[0].EffectiveOptions, "dyndb", cfg.MainConfig, `other "sample.so" { include "module.conf"; example.nil. arpa. }`)
+	tree, ok := inv.Syntax(cfg.MainConfig)
+	if !ok || !bytes.Equal(tree.Bytes(), []byte(source)) {
+		t.Fatal("opaque parameters did not preserve the source bytes")
+	}
+}
+
+func TestInventoryEndpointListDefaults(t *testing.T) {
+	cfg := testConfig(t)
+	writeFile(t, cfg.MainConfig, `
+remote-servers "Upstream list" { 192.0.2.3; };
+zone example.test {
+	type secondary;
+	primaries port 5353 source 127.0.0.1 {
+		192.0.2.1;
+		192.0.2.2 port 5454;
+		"Upstream list";
+	};
+	also-notify port 5354 { 198.51.100.1; };
+	forwarders port 5355 tls ephemeral { 2001:db8::1; 2001:db8::2 port 5555; };
+};
+`)
+	inv, err := openInstance(t, cfg).Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := requireZone(t, inv, ZoneID{View: DefaultView, Class: "IN", Name: "example.test."})
+	if zone.PrimariesRef != "" || len(zone.Primaries) != 3 {
+		t.Fatalf("primaries = %+v, reference = %q", zone.Primaries, zone.PrimariesRef)
+	}
+	first, second, reference := zone.Primaries[0], zone.Primaries[1], zone.Primaries[2]
+	if first.Address != "192.0.2.1" || first.Port == nil || *first.Port != 5353 ||
+		second.Address != "192.0.2.2" || second.Port == nil || *second.Port != 5454 ||
+		reference.Address != "Upstream list" || reference.Port != nil {
+		t.Errorf("primaries = %+v", zone.Primaries)
+	}
+	if len(zone.AlsoNotify) != 1 || zone.AlsoNotify[0].Address != "198.51.100.1" ||
+		zone.AlsoNotify[0].Port == nil || *zone.AlsoNotify[0].Port != 5354 {
+		t.Errorf("also-notify = %+v", zone.AlsoNotify)
+	}
+	if len(zone.Forwarders) != 2 || zone.Forwarders[0].Address != "2001:db8::1" ||
+		zone.Forwarders[0].Port == nil || *zone.Forwarders[0].Port != 5355 || zone.Forwarders[0].TLS != "ephemeral" ||
+		zone.Forwarders[1].Address != "2001:db8::2" || zone.Forwarders[1].Port == nil || *zone.Forwarders[1].Port != 5555 {
+		t.Errorf("forwarders = %+v", zone.Forwarders)
 	}
 }
 
@@ -294,6 +405,7 @@ func TestInventoryDiagnostics(t *testing.T) {
 		{"invalid file", "zone test {\n    type primary;\n    file sensitive-value;\n};", 3, 5, "file", errConfigSyntax},
 		{"duplicate zone", "zone Example.test { type primary; };\n   zone \"\\069xample.test.\" { type secondary; };", 2, 4, "zone", errConfigSyntax},
 		{"missing in-view source", "view Test {\n    zone example.test { in-view Earlier; };\n};", 2, 25, "in-view", errConfigSyntax},
+		{"duplicate hint", "zone \".\" { type hint; file \"a\"; };\n   zone \"@\" { type hint; file \"b\"; };", 2, 4, "zone", errConfigSyntax},
 		{"class mismatch", "view Test CH {\n    zone example.test IN { type primary; };\n};", 2, 5, "zone", errConfigSyntax},
 	}
 	for _, tc := range cases {

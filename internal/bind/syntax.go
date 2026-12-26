@@ -43,6 +43,8 @@ func (f *configFile) validateSyntax(text string) error {
 	type block struct {
 		open    int
 		pending int
+		keyword string
+		opaque  bool
 	}
 	blocks := []block{{pending: -1}}
 	last := &blocks[0]
@@ -65,7 +67,7 @@ func (f *configFile) validateSyntax(text string) error {
 			if len(blocks) == 1 {
 				return problem(offset, syntaxError("unexpected closing brace"))
 			}
-			if last.pending != -1 {
+			if !last.opaque && last.pending != -1 {
 				return problem(last.pending, syntaxError("statement is missing a semicolon"))
 			}
 			blocks = blocks[:len(blocks)-1]
@@ -73,13 +75,15 @@ func (f *configFile) validateSyntax(text string) error {
 		default:
 			if last.pending == -1 {
 				last.pending = offset
+				last.keyword = token.raw
 			}
 			if token.kind == '{' {
 				const maxBlockDepth = 128
 				if len(blocks) > maxBlockDepth {
 					return problem(offset, syntaxError("blocks are nested too deeply"))
 				}
-				blocks = append(blocks, block{open: offset, pending: -1})
+				opaque := last.opaque || isOpaqueBlock(strings.ToLower(last.keyword))
+				blocks = append(blocks, block{open: offset, pending: -1, opaque: opaque})
 				last = &blocks[len(blocks)-1]
 			}
 		}
@@ -92,6 +96,16 @@ func (f *configFile) validateSyntax(text string) error {
 		return problem(last.pending, syntaxError("statement is missing a semicolon"))
 	}
 	return nil
+}
+
+// BIND hands these brace-delimited parameters to the module that consumes them.
+func isOpaqueBlock(keyword string) bool {
+	switch keyword {
+	case "dyndb", "plugin", "dnsrps-options":
+		return true
+	default:
+		return false
+	}
 }
 
 type configToken struct {

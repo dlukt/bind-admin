@@ -223,7 +223,7 @@ func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedco
 				return nil, current.problem(err)
 			}
 		}
-		if stmt.HasBlock {
+		if stmt.HasBlock && !isOpaqueBlock(current.keyword) {
 			childScope := otherBlock
 			switch {
 			case current.keyword == "options" && scope == topLevel:

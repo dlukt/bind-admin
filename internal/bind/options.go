@@ -2,7 +2,9 @@ package bind
 
 import (
 	"maps"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dlukt/namedconf"
@@ -106,6 +108,10 @@ func writeOption(out *strings.Builder, stmt configStatement, head string, normal
 		out.WriteString(head)
 	}
 	if stmt.node.HasBlock {
+		if isOpaqueBlock(stmt.keyword) {
+			out.WriteString(strings.TrimSuffix(stmt.node.RawText[len(stmt.node.HeadRaw):], ";"))
+			return
+		}
 		out.WriteString(" { ")
 		for _, child := range stmt.body {
 			writeOption(out, child, skipTrivia(child.node.HeadRaw), normalized)
@@ -128,6 +134,66 @@ func writeConfigTokens(out *strings.Builder, text string) {
 		out.WriteString(token.raw)
 		if rest != "" {
 			out.WriteByte(' ')
+		}
+		text = rest
+	}
+}
+
+func (o OptionSet) endpoints(name string) ([]namedzone.RemoteServerItem, string) {
+	values := o[name]
+	if len(values) == 0 {
+		return nil, ""
+	}
+	stmt := values[len(values)-1].statement
+	if !stmt.node.HasBlock {
+		ref, _, _ := nextConfigToken(stmt.arguments())
+		return nil, ref.value()
+	}
+	defaults := endpointOptions(stmt.arguments())
+	var result []namedzone.RemoteServerItem
+	for _, child := range stmt.body {
+		address, rest, err := nextConfigToken(child.node.HeadRaw)
+		if err != nil || !address.isWord() {
+			continue
+		}
+		entry := endpointOptions(rest)
+		entry.Address = address.value()
+		// A referenced server list may have its own defaults. Keep the
+		// reference and apply this list's defaults to literal endpoints.
+		if _, err := netip.ParseAddr(entry.Address); err == nil {
+			if entry.Port == nil {
+				entry.Port = defaults.Port
+			}
+			if entry.TLS == "" {
+				entry.TLS = defaults.TLS
+			}
+		}
+		result = append(result, entry)
+	}
+	return result, ""
+}
+
+func endpointOptions(text string) namedzone.RemoteServerItem {
+	var entry namedzone.RemoteServerItem
+	for {
+		key, rest, err := nextConfigToken(text)
+		if err != nil || key.kind != 'w' {
+			return entry
+		}
+		value, rest, err := nextConfigToken(rest)
+		if err != nil || !value.isWord() {
+			return entry
+		}
+		switch strings.ToLower(key.raw) {
+		case "port":
+			if number, err := strconv.ParseUint(value.value(), 10, 16); err == nil && number > 0 {
+				port := int(number)
+				entry.Port = &port
+			}
+		case "tls":
+			entry.TLS = value.value()
+		case "key":
+			entry.Key = value.value()
 		}
 		text = rest
 	}

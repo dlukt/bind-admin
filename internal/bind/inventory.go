@@ -107,8 +107,8 @@ func (i *Inventory) Syntax(path string) (*namedconf.File, bool) {
 	return file.syntax, true
 }
 
-// FindZones returns the declarations for a canonical ID. BIND can configure
-// a redirect zone at the root alongside an ordinary root zone.
+// FindZones returns the declarations for a canonical ID. BIND allows hint,
+// redirect and ordinary declarations to share a name.
 func (i *Inventory) FindZones(id ZoneID) []Zone {
 	var matches []Zone
 	for _, index := range i.zones[id] {
@@ -202,9 +202,7 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 		}
 		for _, index := range i.zones[zone.ID] {
 			previous := i.Zones[index]
-			previousRedirect := previous.Type == namedzone.ZoneRedirect
-			redirect := zone.Type == namedzone.ZoneRedirect
-			if zone.ID.Name != "." || previousRedirect == redirect {
+			if zoneDeclarationGroup(previous.Type) == zoneDeclarationGroup(zone.Type) {
 				return stmt.problem(duplicateDeclaration("zone", previous.Source))
 			}
 		}
@@ -220,6 +218,15 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 	return nil
 }
 
+func zoneDeclarationGroup(kind namedzone.ZoneType) namedzone.ZoneType {
+	switch kind {
+	case namedzone.ZoneHint, namedzone.ZoneRedirect:
+		return kind
+	default:
+		return ""
+	}
+}
+
 func (i *Inventory) setSharedOptions(zone *Zone) error {
 	local := zone.EffectiveOptions
 	for _, index := range i.zones[*zone.InView] {
@@ -228,7 +235,7 @@ func (i *Inventory) setSharedOptions(zone *Zone) error {
 			continue
 		}
 		switch source.Type {
-		case ZoneInView, namedzone.ZoneForward, namedzone.ZoneRedirect:
+		case ZoneInView, namedzone.ZoneForward, namedzone.ZoneHint, namedzone.ZoneRedirect:
 			continue
 		}
 		options := maps.Clone(source.EffectiveOptions)
@@ -290,11 +297,19 @@ func parseZone(stmt configStatement, view View, global OptionSet, directory stri
 		return Zone{}, err
 	}
 	cfg, err := typedConfig("zone", declared,
-		"type primaries forwarders forward allow-update allow-transfer also-notify dnssec-policy")
+		"type forward allow-update allow-transfer dnssec-policy")
 	if err != nil {
 		return Zone{}, stmt.problem(errConfigSyntax)
 	}
 	zone.Zone = cfg.Zones[0]
+	zone.Primaries, zone.PrimariesRef = declared.endpoints("primaries")
+	zone.AlsoNotify, _ = declared.endpoints("also-notify")
+	forwarders, _ := declared.endpoints("forwarders")
+	for _, server := range forwarders {
+		zone.Forwarders = append(zone.Forwarders, namedzone.Forwarder{
+			Address: server.Address, Port: server.Port, TLS: server.TLS,
+		})
+	}
 	zone.Name, zone.Class = name, class
 	switch {
 	case zone.InView != nil:
