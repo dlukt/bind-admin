@@ -79,7 +79,7 @@ func TestProductionBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(homeBody)
-	if home.StatusCode != http.StatusOK || !strings.Contains(html, `<main id="main"><h1>`) {
+	if home.StatusCode != http.StatusOK || !strings.Contains(html, "<h1>Overview</h1>") {
 		t.Fatalf("home status=%d body=%s", home.StatusCode, html)
 	}
 	if !strings.Contains(html, `href="https://example.com/"`) {

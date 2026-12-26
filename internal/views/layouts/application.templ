@@ -1,0 +1,198 @@
+package layouts
+
+import (
+	"github.com/dlukt/bind-admin/components/breadcrumb"
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/dropdownmenu"
+	"github.com/dlukt/bind-admin/components/icon"
+	"github.com/dlukt/bind-admin/components/sheet"
+	"github.com/dlukt/bind-admin/components/sidebar"
+	"github.com/dlukt/bind-admin/utils"
+)
+
+const applicationSidebarID = "application-sidebar"
+const preferencesFormID = "preferences-form"
+
+templ Application(page ApplicationPage) {
+	@Base(Document{
+		Title:     page.Title() + " · " + applicationName,
+		Canonical: page.Canonical,
+		Language:  page.Locale.Language,
+		Theme:     page.Theme,
+	}) {
+		<a class="skip-link" href="#main">{ page.Locale.Text("SkipToContent") }</a>
+		<noscript><span id="application-no-script" hidden></span></noscript>
+		@sidebar.Provider(sidebar.ProviderProps{ID: applicationSidebarID, DisableDefaultOpen: page.SidebarCollapsed}) {
+			@sidebar.Sidebar(sidebar.Props{
+				Collapsible:      sidebar.CollapsibleIcon,
+				MobileTitle:      page.Locale.Text("MainNavigation"),
+				MobileCloseLabel: page.Locale.Text("CloseNavigation"),
+			}) {
+				@sidebar.Header(sidebar.HeaderProps{Class: "application-brand"}) {
+					<a class="application-brand-link" href="/" aria-label={ applicationName }>
+						<span class="application-brand-icon">@icon.Server(icon.Props{Size: 17, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
+						<span class="group-data-[collapsible=icon]:hidden">{ applicationName }</span>
+					</a>
+				}
+				@sidebar.Content() {
+					@Navigation(page)
+				}
+			}
+			<div class="min-w-0 flex-1">
+				@ApplicationHeader(page)
+				<main id="main" class="application-main" tabindex="-1">
+					if page.Message != "" {
+						<p class="application-message" role={ messageRole(page.MessageIsError) }>{ page.Locale.Text(page.Message) }</p>
+					}
+					{ children... }
+				</main>
+			</div>
+		}
+	}
+}
+
+func messageRole(isError bool) string {
+	if isError {
+		return "alert"
+	}
+	return "status"
+}
+
+templ Navigation(page ApplicationPage) {
+	<nav class="application-navigation" aria-label={ page.Locale.Text("MainNavigation") }>
+		@sidebar.Menu(sidebar.MenuProps{Class: "m-0 list-none p-0"}) {
+			for _, section := range Sections() {
+				@sidebar.MenuItem() {
+					@sidebar.MenuButton(sidebar.MenuButtonProps{
+						Href:       section.Path,
+						IsActive:   section.Path == page.Section.Path,
+						Tooltip:    page.Locale.Text(section.Title),
+						Attributes: sectionLinkAttrs(section, page),
+					}) {
+						@section.Icon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						<span class="group-data-[collapsible=icon]:hidden">{ page.Locale.Text(section.Title) }</span>
+					}
+				}
+			}
+		}
+	</nav>
+}
+
+templ ApplicationHeader(page ApplicationPage) {
+	<header class="application-header">
+		@sidebar.Trigger(sidebar.TriggerProps{
+			ID:    "sidebar-trigger",
+			Class: "application-script-control hidden md:inline-flex",
+			Label: page.Locale.Text("ToggleNavigation"),
+		})
+		@button.Button(button.Props{
+			ID:         "mobile-sidebar-trigger",
+			Size:       button.SizeIconSm,
+			Variant:    button.VariantGhost,
+			Class:      "application-script-control md:hidden",
+			Attributes: sheet.TriggerFor(applicationSidebarID + "-mobile"),
+		}) {
+			@icon.PanelLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			<span class="sr-only">{ page.Locale.Text("ToggleNavigation") }</span>
+		}
+		@breadcrumb.Breadcrumb(breadcrumb.Props{Label: page.Locale.Text("Breadcrumbs")}) {
+			@breadcrumb.List(breadcrumb.ListProps{Class: "m-0 list-none p-0"}) {
+				if page.Section.Path != "/" {
+					@breadcrumb.Item() {
+						@breadcrumb.Link(breadcrumb.LinkProps{Href: "/", Class: "application-breadcrumb-link"}) {
+							{ page.Locale.Text("Overview") }
+						}
+					}
+					@breadcrumb.Separator()
+				}
+				@breadcrumb.Item() {
+					@breadcrumb.Page() {
+						{ page.Title() }
+					}
+				}
+			}
+		}
+		<div class="application-account">
+			@AccountMenu(page)
+		</div>
+	</header>
+	<noscript>
+		<div class="application-fallback-navigation md:hidden">
+			@Navigation(page)
+		</div>
+	</noscript>
+}
+
+templ AccountMenu(page ApplicationPage) {
+	<form id={ preferencesFormID } method="post" action="/preferences">
+		<input type="hidden" name="returnTo" value={ page.Section.Path }/>
+		<noscript>
+			<details class="application-account-fallback">
+				<summary>{ page.Locale.Text("Account") }</summary>
+				<div class="application-account-fallback-panel">
+					for _, group := range page.preferenceGroups() {
+						<fieldset>
+							<legend>{ group.Label }</legend>
+							for _, option := range group.Options {
+								@button.Button(button.Props{
+									Type:    button.TypeSubmit,
+									Size:    button.SizeSm,
+									Variant: button.VariantOutline,
+									Attributes: utils.MergeAttributes(optionAttrs(option), templ.Attributes{
+										"name":         group.Name,
+										"value":        option.Value,
+										"aria-pressed": utils.IfElse(option.Value == group.Selected, "true", "false"),
+									}),
+								}) {
+									{ option.Label }
+								}
+							}
+						</fieldset>
+					}
+				</div>
+			</details>
+		</noscript>
+	</form>
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "account-menu"}) {
+		@button.Button(button.Props{
+			Attributes: dropdownmenu.Trigger(ctx),
+			Size:       button.SizeSm,
+			Variant:    button.VariantGhost,
+			Class:      "application-script-control",
+		}) {
+			@icon.CircleUser(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			{ page.Locale.Text("Account") }
+			@icon.ChevronDown(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, Class: "w-44"}) {
+			for index, group := range page.preferenceGroups() {
+				if index > 0 {
+					@dropdownmenu.Separator()
+				}
+				{{ labelID := "preference-label-" + group.Name }}
+				@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{
+					DefaultValue: group.Selected,
+					Attributes:   templ.Attributes{"aria-labelledby": labelID},
+				}) {
+					@dropdownmenu.Label(dropdownmenu.LabelProps{ID: labelID}) {
+						{ group.Label }
+					}
+					for _, option := range group.Options {
+						@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
+							Form:       preferencesFormID,
+							Name:       group.Name,
+							Value:      option.Value,
+							Attributes: optionAttrs(option),
+						}) {
+							{ option.Label }
+						}
+					}
+				}
+			}
+			if page.AccountAction != nil {
+				@dropdownmenu.Separator()
+				@page.AccountAction
+			}
+		}
+	}
+}

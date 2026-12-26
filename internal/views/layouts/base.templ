@@ -2,17 +2,31 @@ package layouts
 
 import "github.com/dlukt/bind-admin/components"
 
-templ Base(title string, description string, canonical string) {
+type Document struct {
+	Title       string
+	Description string
+	Canonical   string
+	Language    string
+	Theme       string
+}
+
+templ Base(doc Document) {
 	<!DOCTYPE html>
-	<html lang="en" data-nonce={ templ.GetNonce(ctx) }>
+	<html
+		lang={ doc.Language }
+		if doc.Theme == "light" || doc.Theme == "dark" {
+			class={ doc.Theme }
+		}
+		data-nonce={ templ.GetNonce(ctx) }
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ title }</title>
-			if description != "" {
-				<meta name="description" content={ description }/>
+			<title>{ doc.Title }</title>
+			if doc.Description != "" {
+				<meta name="description" content={ doc.Description }/>
 			}
-			<link rel="canonical" href={ canonical }/>
+			<link rel="canonical" href={ doc.Canonical }/>
 			<link rel="stylesheet" href="/assets/css/tokens.css"/>
 			<link rel="stylesheet" href="/assets/css/ui.css"/>
 			<link rel="stylesheet" href="/assets/css/app.css"/>

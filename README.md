@@ -1,10 +1,10 @@
 # BIND Admin
 
-A web UI project for managing BIND 9. The initial Go scaffold serves a home page and a health endpoint, with templ views, Datastar, and local shadcn-templ components. Go embeds the browser assets in the server binary. [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
+A web UI project for managing BIND 9. The server-rendered application provides an overview and navigation for configuration, zones, operations, and administration. The account menu sets the language and color scheme for the browser. Go embeds the browser assets in the server binary. [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
 ## Quick start
 
-Install Go 1.27.5 or newer and Make. Go can fetch a compatible toolchain automatically. The templ, shadcn-templ, and Air CLIs are pinned in `go.mod`.
+Install Go 1.27.5 or newer and Make. Go can fetch a compatible toolchain automatically. The templ, shadcn-templ, goi18n, and Air CLIs are pinned in `go.mod`.
 
 ```sh
 make test
@@ -65,9 +65,10 @@ BIND_ADMIN_TEST_POSTGRES_DSN='postgres://localhost/bind_admin_test' go test -cou
 | `cmd/server` | Server entry point and listener |
 | `internal/accounts` | Local accounts, database setup, and session operations |
 | `internal/http` | Routes, environment configuration, security headers, and asset serving |
-| `internal/views` | templ page and base layout sources |
+| `internal/views` | templ pages and the application layout |
+| `internal/localize` | Embedded English and German message catalogs |
 | `internal/datastar` | Request parsing and HTML/SSE response helpers for Datastar endpoints |
-| `components` | Reusable button, dialog, dropdown menu, tooltip, and icon components |
+| `components` | Reusable shadcn-templ components and their browser behavior |
 | `assets` | Embedded CSS, browser scripts, and optional Datastar extensions |
 | `tests/e2e` | Production binary smoke test |
 
@@ -107,6 +108,19 @@ make test
 Import the resulting packages from your project's module path under `components/`, and use them in your templ views. For application-specific components, create your own `.templ` sources under `components/` and run `make fmt`, `make css`, and `make test`.
 
 The CLI refreshes the component behavior bundle when adding components with JavaScript. After manually editing component scripts, run `go tool shadcn-templ bundle`. The base layout already renders `@components.Scripts()`. Review the changes, run `make test-e2e` for embedded asset or route changes, and use Chromium to verify interactive behavior. Commit the component sources, generated Go files, updated module files, and generated CSS and browser assets as applicable; the production binary embeds the committed assets.
+
+## Translations
+
+The language selected in the account menu takes precedence over the browser’s `Accept-Language` header. English is the fallback. Cookies store language, color scheme, and desktop sidebar preferences for the browser.
+
+Add message IDs to `internal/localize/active.en.json` and their German translations to `internal/localize/active.de.json`. Use the request locale to look up interface messages. Pass DNS types, BIND directives, and sanitized diagnostics as data.
+
+Run the pinned merge tool into a temporary directory to compare catalogs and identify messages that still need translation.
+
+```sh
+translation_dir=$(mktemp -d)
+go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/active.en.json internal/localize/active.de.json
+```
 
 ## Development commands
 
