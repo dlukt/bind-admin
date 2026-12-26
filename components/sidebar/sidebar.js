@@ -72,6 +72,7 @@
         const popup = document.getElementById(trigger.getAttribute("data-templ-tooltip-trigger"));
         if (!popup || popup.hasAttribute("data-templ-tooltip-hidden")) return;
         popup.hidden = hidden;
+        if (hidden) window.templ.tooltip?.close(popup);
       });
     });
   }
