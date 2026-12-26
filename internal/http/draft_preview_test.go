@@ -57,7 +57,7 @@ func TestDraftPreviewResponses(t *testing.T) {
 		return r
 	}
 	hidden := []string{"private-draft-comment", "private-original-token", "private-submitted-token", "window.injected", hex.EncodeToString(digest[:])}
-	visible := []string{"Betroffene Views", "Geladene SOA-Serial", "1301", "192.0.2.9", "rndc reload", "[redacted]",
+	visible := []string{"Betroffene Views", "Geladene SOA-Serial", "1301", "Vorgeschlagene SOA-Serial", "1302", "192.0.2.9", "rndc reload", "[redacted]",
 		"BIND-Prüfung", "named-checkconf -z", "named-checkzone", "Bestanden", `id="` + pages.DraftPreviewID + `"`}
 	verifyPreview := func(rec *httptest.ResponseRecorder, visible []string) {
 		t.Helper()
@@ -106,6 +106,17 @@ func TestDraftPreviewResponses(t *testing.T) {
 	malformed := makeForm(adminToken, csrf, payload(badRDATA))
 	malformed.Header.Set(datastar.RequestHeader, "true")
 	assertBindResponse(t, send(h, malformed), http.StatusOK, []string{"Lesen der Zonendatei"}, hidden)
+
+	ambiguous := strings.Replace(original, "hostmaster 1", "hostmaster 2147484949", 1)
+	masterPath := filepath.Join(fixture.dir, "internal.db")
+	if err := os.WriteFile(masterPath, []byte(ambiguous), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertBindResponse(t, send(h, makeForm(adminToken, csrf, payload(changes))), http.StatusUnprocessableEntity,
+		[]string{"RFC 1982"}, append(hidden, "Vorgeschlagene SOA-Serial"))
+	if err := os.WriteFile(masterPath, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	checkConf := `#!/bin/sh
 for arg do path=$arg; done
@@ -162,6 +173,7 @@ func checkDraftPreviewBrowser(t *testing.T, ctx context.Context, browser *cdpCon
 		const preview = document.getElementById(%q);
 		return preview.textContent.includes('192.0.2.9') && preview.textContent.includes('[redacted]')
 			&& preview.textContent.includes('named-checkzone') && preview.textContent.includes('Passed')
+			&& /Proposed SOA serial\s+1302/.test(preview.textContent)
 			&& !preview.outerHTML.includes('private-browser-comment')
 			&& document.scripts[0].nonce === window.previewDocumentNonce;
 	})()`, pages.DraftPreviewID)); err != nil {

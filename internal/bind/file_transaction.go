@@ -75,6 +75,9 @@ func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *
 	if err := b.verifyDraftBases(ctx, draft); err != nil || len(draft.files) == 0 {
 		return result, err
 	}
+	if err := b.verifyDraftSerials(ctx, draft); err != nil {
+		return result, err
+	}
 
 	result.Validation, err = b.ValidateDraft(ctx, draft)
 	if err != nil {
@@ -271,6 +274,9 @@ func (b *Instance) installDraftFiles(ctx context.Context, draft *Draft, tx *prep
 		}
 	}
 	if err := b.verifyDraftBases(ctx, draft); err != nil {
+		return false, err
+	}
+	if err := b.verifyDraftSerials(ctx, draft); err != nil {
 		return false, err
 	}
 	// Once installation starts, finish the disk operation even if the

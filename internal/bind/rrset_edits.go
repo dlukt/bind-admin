@@ -111,12 +111,8 @@ func (b *Instance) proposeRRsetEdits(ctx context.Context, m *MasterFile, newPath
 			return nil, err
 		}
 		if path != newPath {
-			allowed, err := b.write.resolve("", path)
-			if err != nil {
-				return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: err}
-			}
-			if !allowed.info.Mode().IsRegular() || allowed.absolute() != path {
-				return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: errPathType}
+			if err := b.checkMasterWrite(m.files[path]); err != nil {
+				return nil, err
 			}
 		}
 		before := m.files[path].text
@@ -130,6 +126,17 @@ func (b *Instance) proposeRRsetEdits(ctx context.Context, m *MasterFile, newPath
 		}
 	}
 	return edits, nil
+}
+
+func (b *Instance) checkMasterWrite(source *masterSource) error {
+	allowed, err := b.write.resolve("", source.path)
+	if err == nil && (!allowed.info.Mode().IsRegular() || allowed.absolute() != source.path) {
+		err = errPathType
+	}
+	if err != nil {
+		return &MasterFileError{Source: source.position(0, 0), Err: err}
+	}
+	return nil
 }
 
 func (m *MasterFile) planRRsetChanges(ctx context.Context, changes []RRsetChange) (map[int]dns.RR, []masterRecord, error) {
@@ -368,8 +375,8 @@ func spliceMasterText(text string, edits []masterReplacement) string {
 	return out.String()
 }
 
-func (m *MasterFile) checkCandidate(ctx context.Context, texts map[string]string, expected []masterRecord) error {
-	result, err := scanMasterFile(ctx, m.id, m.path, func(name string, _ int64) (string, string, error) {
+func (m *MasterFile) scanCandidate(ctx context.Context, texts map[string]string) (*MasterFile, error) {
+	return scanMasterFile(ctx, m.id, m.path, func(name string, _ int64) (string, string, error) {
 		path := m.targets[name]
 		if name == m.path {
 			path = name
@@ -383,6 +390,10 @@ func (m *MasterFile) checkCandidate(ctx context.Context, texts map[string]string
 		}
 		return path, base.text, nil
 	})
+}
+
+func (m *MasterFile) checkCandidate(ctx context.Context, texts map[string]string, expected []masterRecord) error {
+	result, err := m.scanCandidate(ctx, texts)
 	if err != nil {
 		if errors.Is(err, ErrMasterLimit) || ctx.Err() != nil {
 			return err
