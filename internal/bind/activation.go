@@ -21,6 +21,10 @@ const (
 	activationProbeDelay   = 100 * time.Millisecond
 )
 
+// DraftLiveActivationTimeout covers the activation and recovery phases of an
+// installed draft. Each phase has its own command and verification deadline.
+const DraftLiveActivationTimeout = 2 * activationTimeout
+
 // DraftActivation reports file installation separately from RNDC and DNS
 // observations. A failed operation may still have published candidate data.
 type DraftActivation struct {

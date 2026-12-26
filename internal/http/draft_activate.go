@@ -13,6 +13,11 @@ import (
 	"github.com/dlukt/bind-admin/internal/views/pages"
 )
 
+const (
+	draftApplyTimeout = 90 * time.Second
+	draftReplyTimeout = draftApplyTimeout + bind.DraftLiveActivationTimeout + 10*time.Second
+)
+
 var draftActivateAccess = endpoint{
 	rule:   access.Rule{Permission: access.Operate, Object: access.Object{Kind: access.Zones}},
 	action: journal.ActivateDraft, maxBody: 4096,
@@ -49,8 +54,11 @@ func (h *handler) activateDraft(w http.ResponseWriter, r *http.Request) {
 	target = draftTarget(&preview)
 	data.BackURL = entry.back
 
+	// Leave room for validation, activation, recovery and the audit record.
+	// Retain the server's ordinary write deadline on the other routes.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(draftReplyTimeout))
 	// Complete the bounded transaction if the browser disconnects during apply.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), draftApplyTimeout)
 	defer cancel()
 	applied, err := h.bind.ActivateDraft(ctx, entry.draft)
 	status, outcome := http.StatusOK, journal.Succeeded

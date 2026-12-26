@@ -1,7 +1,9 @@
 package http
 
 import (
+	"io"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/datastar"
@@ -179,4 +182,54 @@ exit 1
 	addFixtureSession(r, adminToken)
 	r.Header.Set(datastar.RequestHeader, "true")
 	assertBindResponse(t, send(h, r), 200, []string{"named.conf:2", "unknown option", "Failed"}, []string{"secret-from-checker", "Confirm activation"})
+}
+
+func TestZoneActivationOutlastsServerWriteTimeout(t *testing.T) {
+	fixture := openBindTestFixture(t)
+	if err := os.WriteFile(filepath.Join(fixture.dir, "internal.db"), []byte(draftFixtureApex), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(nil)
+	base := "http://" + server.Listener.Addr().String()
+	handler, err := NewHandler(Config{BaseURL: base, BIND: fixture.instance}, sampleSessions, discardEvents, nil)
+	if err != nil {
+		_ = server.Listener.Close()
+		t.Fatal(err)
+	}
+	server.Config.Handler = handler
+	server.Config.WriteTimeout = 100 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	csrf := documentCSRF(t, bindTestGET(handler, "/zones", adminToken, false))
+	input := formRequest(layouts.DraftPreviewPath, url.Values{
+		"csrf": {csrf}, "editor": {"rrsets"}, "name": {"example.test."}, "view": {"internal"}, "class": {"IN"},
+		"rrset-row": {"0"}, "rrset-0-owner": {"www"}, "rrset-0-type": {"A"}, "rrset-0-ttl": {"300"}, "rrset-0-rdata": {"192.0.2.65"},
+	})
+	addFixtureSession(input, adminToken)
+	draft := confirmedZoneDraft(t, send(handler, input))
+
+	// Delay the locked revalidation until the ordinary response deadline passes.
+	if err := os.WriteFile(fixture.config.Tools.CheckConf, []byte("#!/bin/sh\n/bin/sleep 0.25\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	values := url.Values{"draft": {draft}, "csrf": {csrf}}
+	post, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+layouts.DraftActivatePath, strings.NewReader(values.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	addFixtureSession(post, adminToken)
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	response, err := client.Do(post)
+	if err != nil {
+		t.Fatalf("read activation result: %v", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	// The fixture has no DNS target, so activation stops before installation.
+	if err != nil || response.StatusCode != 422 || !strings.Contains(string(body), "BIND_DNS_TARGETS") {
+		t.Fatalf("activation result = %d, %v", response.StatusCode, err)
+	}
 }
