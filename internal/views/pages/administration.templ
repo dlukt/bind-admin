@@ -1,0 +1,171 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/deicod/auth/core"
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/accounts"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ Administration(page layouts.ApplicationPage, users []accounts.ManagedUser, actor core.ID, form UserForm) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		<div class="application-section-grid">
+			@provisionForm(page, form.forForm(false), "create-user", "/administration/users", "CreateAccount", false)
+			@provisionForm(page, form.forForm(true), "invite-user", "/administration/invitations", "InviteAccount", true)
+		</div>
+		<section class="administration-users" aria-labelledby="administration-users-heading">
+			<h2 id="administration-users-heading">{ page.Locale.Text("Users") }</h2>
+			<ul class="administration-user-list">
+				for _, user := range users {
+					@managedAccount(page, user, user.ID == actor)
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ provisionForm(page layouts.ApplicationPage, values UserForm, id, action, title string, invite bool) {
+	<section class="administration-card" aria-labelledby={ id + "-heading" }>
+		<h2 id={ id + "-heading" }>{ page.Locale.Text(title) }</h2>
+		<form class="account-form" method="post" action={ templ.SafeURL(action) }>
+			<input type="hidden" name="csrf" value={ page.CSRF }/>
+			<label for={ id + "-email" }>{ page.Locale.Text("EmailAddress") }</label>
+			@input.Input(input.Props{
+				ID: id + "-email", Name: "email", Type: "email", Value: values.Email, Required: true,
+				Attributes: templ.Attributes{"autocomplete": "off", "maxlength": "254"},
+			})
+			<label for={ id + "-username" }>{ page.Locale.Text("Username") }</label>
+			@input.Input(input.Props{
+				ID: id + "-username", Name: "username", Value: values.Username, Required: true,
+				Attributes: templ.Attributes{"autocomplete": "off", "maxlength": "30", "minlength": "3", "pattern": `[A-Za-z0-9_\-]{3,30}`, "title": page.Locale.Text("UsernameHint")},
+			})
+			<label for={ id + "-role" }>{ page.Locale.Text("Role") }</label>
+			@roleSelect(page.Locale, id+"-role", values.Role)
+			if !invite {
+				<label for={ id + "-password" }>{ page.Locale.Text("Password") }</label>
+				@passwordField(id+"-password", "password")
+			}
+			@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeLg}) {
+				{ page.Locale.Text(title) }
+			}
+		</form>
+	</section>
+}
+
+templ roleSelect(locale localize.Locale, id string, role core.Role) {
+	<select class="administration-role" id={ id } name="role">
+		<option value={ string(core.RoleUser) } selected?={ role != core.RoleAdmin }>{ locale.Text("RoleReader") }</option>
+		<option value={ string(core.RoleAdmin) } selected?={ role == core.RoleAdmin }>{ locale.Text("RoleAdministrator") }</option>
+	</select>
+}
+
+templ managedAccount(page layouts.ApplicationPage, user accounts.ManagedUser, self bool) {
+	{{ userPath := layouts.AdministrationPath + "/users/" + string(user.ID) }}
+	{{ roleID := "role-" + string(user.ID) }}
+	<li class="administration-card administration-user">
+		<div class="administration-identity">
+			<h3>{ user.Username }</h3>
+			<p>{ user.Email }</p>
+			if self {
+				<p>{ page.Locale.Text("CurrentAccount") }</p>
+			}
+			if !user.IsVerified {
+				<p>{ page.Locale.Text("InvitationPending") }</p>
+				<form method="post" action={ templ.SafeURL(userPath + "/invitation") }>
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					@button.Button(button.Props{
+						Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline,
+						Attributes: templ.Attributes{"aria-label": page.Locale.Text("RenewInvitation") + " · " + user.Username},
+					}) {
+						{ page.Locale.Text("RenewInvitation") }
+					}
+				</form>
+			}
+		</div>
+		<form class="administration-user-form" method="post" action={ templ.SafeURL(userPath + "/role") }>
+			<input type="hidden" name="csrf" value={ page.CSRF }/>
+			<label for={ roleID }>{ page.Locale.Text("Role") }<span class="sr-only">· { user.Username }</span></label>
+			@roleSelect(page.Locale, roleID, user.Role)
+			@button.Button(button.Props{
+				Type: button.TypeSubmit, Variant: button.VariantOutline,
+				Attributes: templ.Attributes{"aria-label": page.Locale.Text("SaveRole") + " · " + user.Username},
+			}) {
+				{ page.Locale.Text("SaveRole") }
+			}
+		</form>
+		<div class="administration-user-form">
+			<p>{ page.Locale.Text("ActiveSessions") } · <strong>{ strconv.Itoa(user.ActiveSessions) }</strong></p>
+			if user.ActiveSessions > 0 {
+				<details>
+					<summary>{ page.Locale.Text("RevokeSessions") }<span class="sr-only">· { user.Username }</span></summary>
+					<form class="administration-user-form" method="post" action={ templ.SafeURL(userPath + "/sessions/revoke") }>
+						<input type="hidden" name="csrf" value={ page.CSRF }/>
+						<p>{ user.Username } · { page.Locale.Text("RevokeSessionsEffect") }</p>
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive}) {
+							{ page.Locale.Text("ConfirmRevokeSessions") }
+						}
+					</form>
+				</details>
+			}
+		</div>
+	</li>
+}
+
+templ passwordField(id, name string) {
+	@input.Input(input.Props{
+		ID: id, Name: name, Type: "password", Required: true,
+		Attributes: templ.Attributes{"autocomplete": "new-password", "minlength": "8", "maxlength": "1024"},
+	})
+}
+
+templ InvitationCode(page layouts.ApplicationPage, invitation accounts.Invitation, address string) {
+	@layouts.Application(page) {
+		<h1>{ page.Locale.Text("InvitationReady") }</h1>
+		<section class="administration-card invitation-code">
+			<p><strong>{ invitation.User.Username }</strong> · { invitation.User.Email }</p>
+			<p>{ page.Locale.Text("InvitationShare") }</p>
+			<div class="account-form">
+				<label for="invitation-address">{ page.Locale.Text("InvitationAddress") }</label>
+				@input.Input(input.Props{ID: "invitation-address", Type: "url", Value: address, ReadOnly: true})
+				<label for="issued-invitation-code">{ page.Locale.Text("InvitationCode") }</label>
+				@input.Input(input.Props{ID: "issued-invitation-code", Value: invitation.Code, ReadOnly: true})
+			</div>
+			<a href="/administration">{ page.Locale.Text("BackToAdministration") }</a>
+		</section>
+	}
+}
+
+templ AcceptInvitation(doc layouts.Document, locale localize.Locale, csrf, message string) {
+	@layouts.Base(doc) {
+		<main class="account-page">
+			<section class="account-card" aria-labelledby="account-title">
+				@accountBrand()
+				<h1 id="account-title">{ locale.Text("AcceptInvitation") }</h1>
+				if message != "" {
+					<p class="application-message" role="alert">{ locale.Text(message) }</p>
+				}
+				<form class="account-form" method="post" action="/invitation">
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label for="invitation-code">{ locale.Text("InvitationCode") }</label>
+					@input.Input(input.Props{
+						ID: "invitation-code", Name: "code", Required: true,
+						Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false", "maxlength": "1024"},
+					})
+					<label for="invitation-password">{ locale.Text("Password") }</label>
+					@passwordField("invitation-password", "password")
+					<label for="invitation-confirmation">{ locale.Text("ConfirmPassword") }</label>
+					@passwordField("invitation-confirmation", "confirmation")
+					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeLg}) {
+						{ locale.Text("AcceptInvitation") }
+					}
+				</form>
+				<p class="account-link"><a href="/login">{ locale.Text("SignIn") }</a></p>
+			</section>
+		</main>
+	}
+}

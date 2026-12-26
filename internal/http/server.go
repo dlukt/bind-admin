@@ -24,7 +24,7 @@ type handler struct {
 	base        *url.URL
 	proxy       netip.Addr
 	catalog     *localize.Catalog
-	sessions    SessionStore
+	accounts    AccountStore
 	grants      access.Grants
 	record      journal.Record
 	originCheck http.CrossOriginProtection
@@ -32,8 +32,8 @@ type handler struct {
 }
 
 // NewHandler builds the HTTP handler using the installation's account store.
-func NewHandler(cfg Config, sessions SessionStore, record journal.Record) (http.Handler, error) {
-	h, err := newHandler(cfg, sessions, record)
+func NewHandler(cfg Config, accounts AccountStore, record journal.Record) (http.Handler, error) {
+	h, err := newHandler(cfg, accounts, record)
 	if err != nil {
 		return nil, err
 	}
@@ -45,13 +45,13 @@ func NewHandler(cfg Config, sessions SessionStore, record journal.Record) (http.
 	return withSecurityHeaders(h.checkTransport(mux)), nil
 }
 
-func newHandler(cfg Config, sessions SessionStore, record journal.Record) (*handler, error) {
+func newHandler(cfg Config, accounts AccountStore, record journal.Record) (*handler, error) {
 	base, err := cfg.origin()
 	if err != nil {
 		return nil, err
 	}
-	if sessions == nil || record == nil {
-		return nil, errors.New("HTTP requires a session store and journal recorder")
+	if accounts == nil || record == nil {
+		return nil, errors.New("HTTP requires an account store and journal recorder")
 	}
 	catalog, err := localize.New()
 	if err != nil {
@@ -59,7 +59,7 @@ func newHandler(cfg Config, sessions SessionStore, record journal.Record) (*hand
 	}
 	h := &handler{
 		base: base, proxy: cfg.TrustedProxy.Unmap(), catalog: catalog,
-		sessions: sessions, record: record, grants: cfg.ReadGrants,
+		accounts: accounts, record: record, grants: cfg.ReadGrants,
 	}
 	if _, err := rand.Read(h.csrfKey[:]); err != nil {
 		return nil, err

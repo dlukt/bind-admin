@@ -15,6 +15,12 @@ type Action string
 const (
 	SignIn           Action = "session.login"
 	SignOut          Action = "session.logout"
+	CreateAccount    Action = "account.create"
+	InviteAccount    Action = "account.invite"
+	RenewInvitation  Action = "account.invitation.renew"
+	AcceptInvitation Action = "account.invitation.accept"
+	UpdateRole       Action = "account.role.update"
+	RevokeSessions   Action = "session.revoke"
 	UpdatePreference Action = "preferences.update"
 	ViewPage         Action = "page.view"
 	CheckTransport   Action = "http.transport"

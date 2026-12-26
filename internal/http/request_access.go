@@ -15,6 +15,7 @@ import (
 
 	"github.com/deicod/auth/core"
 	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/accounts"
 	"github.com/dlukt/bind-admin/internal/datastar"
 	"github.com/dlukt/bind-admin/internal/journal"
 )
@@ -27,10 +28,17 @@ const (
 	loginCookieAge = 15 * 60
 )
 
-type SessionStore interface {
+type AccountStore interface {
 	Login(context.Context, core.LoginCommand) (core.AuthResult, error)
 	AuthenticateSession(context.Context, string) (core.UserPublic, core.SessionPublic, error)
 	Logout(context.Context, string) error
+	ListUsers(context.Context, core.ID) ([]accounts.ManagedUser, error)
+	CreateUser(context.Context, core.ID, accounts.NewUser) (core.UserPublic, error)
+	InviteUser(context.Context, core.ID, accounts.NewUser) (accounts.Invitation, error)
+	RenewInvitation(context.Context, core.ID, core.ID) (accounts.Invitation, error)
+	AcceptInvitation(context.Context, string, string) (core.UserPublic, error)
+	UpdateUserRole(context.Context, core.ID, core.ID, core.Role) (core.UserPublic, error)
+	RevokeUserSessions(context.Context, core.ID, core.ID) (core.UserPublic, error)
 }
 
 type identity struct {
@@ -46,10 +54,10 @@ func requestIdentity(r *http.Request) identity {
 }
 
 type endpoint struct {
-	rule           access.Rule
-	action         journal.Action
-	allowAnonymous bool
-	maxBody        int64
+	rule          access.Rule
+	action        journal.Action
+	anonymousCSRF string
+	maxBody       int64
 }
 
 // authorize is used by application routes, including Datastar and operations.
@@ -66,8 +74,9 @@ func (h *handler) authorize(route endpoint, next http.HandlerFunc) http.HandlerF
 		}
 		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, identity))
 
+		allowAnonymous := route.anonymousCSRF != ""
 		safe := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
-		if !route.allowAnonymous && identity.user.ID == "" {
+		if !allowAnonymous && identity.user.ID == "" {
 			h.audit(r, "", route.rule.Object, route.action, journal.Unauthenticated)
 			if safe && !datastar.IsRequest(r) {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -76,7 +85,7 @@ func (h *handler) authorize(route endpoint, next http.HandlerFunc) http.HandlerF
 			h.requestError(w, r, http.StatusUnauthorized, "SignInRequired")
 			return
 		}
-		if !route.allowAnonymous && !h.grants.Allows(identity.user, route.rule) {
+		if !allowAnonymous && !h.grants.Allows(identity.user, route.rule) {
 			h.audit(r, identity.user.ID, route.rule.Object, route.action, journal.Forbidden)
 			h.requestError(w, r, http.StatusForbidden, "AccessDenied")
 			return
@@ -86,8 +95,8 @@ func (h *handler) authorize(route endpoint, next http.HandlerFunc) http.HandlerF
 				r.Body = http.MaxBytesReader(w, r.Body, route.maxBody)
 			}
 			purpose, secret := "session", identity.session
-			if route.allowAnonymous {
-				purpose, secret = "login", cookieValue(r, h.cookieName(loginCookie))
+			if allowAnonymous {
+				purpose, secret = route.anonymousCSRF, cookieValue(r, h.cookieName(loginCookie))
 			}
 			if !h.validCSRF(r, purpose, secret) {
 				h.audit(r, identity.user.ID, route.rule.Object, route.action, journal.InvalidCSRF)
@@ -105,8 +114,8 @@ func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (identity
 	if token == "" {
 		return identity{}, nil
 	}
-	user, _, err := h.sessions.AuthenticateSession(r.Context(), token)
-	if errors.Is(err, core.ErrSessionNotFound) || errors.Is(err, core.ErrUserNotFound) {
+	user, _, err := h.accounts.AuthenticateSession(r.Context(), token)
+	if errors.Is(err, core.ErrSessionNotFound) || errors.Is(err, core.ErrUserNotFound) || (err == nil && !user.IsVerified) {
 		h.setAccountCookie(w, sessionCookie, "", -1, time.Time{})
 		return identity{}, nil
 	}

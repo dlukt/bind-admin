@@ -8,17 +8,18 @@ import (
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
-templ SignIn(doc layouts.Document, locale localize.Locale, csrf string, message string) {
+templ SignIn(doc layouts.Document, locale localize.Locale, csrf string, message string, isError bool) {
 	@layouts.Base(doc) {
 		<main class="account-page">
 			<section class="account-card" aria-labelledby="account-title">
-				<div class="account-brand">
-					<span class="application-section-icon">@icon.Server(icon.Props{Size: 17, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
-					<span>BIND Admin</span>
-				</div>
+				@accountBrand()
 				<h1 id="account-title">{ locale.Text("SignIn") }</h1>
 				if message != "" {
-					<p class="application-message" role="alert">{ locale.Text(message) }</p>
+					if isError {
+						<p class="application-message" role="alert">{ locale.Text(message) }</p>
+					} else {
+						<p class="application-message" role="status">{ locale.Text(message) }</p>
+					}
 				}
 				<form class="account-form" method="post" action="/login">
 					<input type="hidden" name="csrf" value={ csrf }/>
@@ -36,6 +37,7 @@ templ SignIn(doc layouts.Document, locale localize.Locale, csrf string, message 
 						{ locale.Text("SignIn") }
 					}
 				</form>
+				<p class="account-link"><a href="/invitation">{ locale.Text("AcceptInvitation") }</a></p>
 			</section>
 		</main>
 	}
@@ -50,4 +52,11 @@ templ RequestError(doc layouts.Document, locale localize.Locale, message string)
 			</section>
 		</main>
 	}
+}
+
+templ accountBrand() {
+	<div class="account-brand">
+		<span class="application-section-icon">@icon.Server(icon.Props{Size: 17, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
+		<span>BIND Admin</span>
+	</div>
 }

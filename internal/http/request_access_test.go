@@ -32,10 +32,10 @@ const (
 var (
 	loopbackIP     = netip.MustParseAddr("127.0.0.1")
 	sampleSessions = fixtureSessions{
-		adminToken:     {ID: "admin-id", Role: core.RoleAdmin},
-		readerToken:    {ID: "reader-id", Role: core.RoleUser},
-		"other-reader": {ID: "other-reader-id", Role: core.RoleUser},
-		"unknown-role": {ID: "unknown-role-id", Role: "unknown"},
+		adminToken:     {ID: "admin-id", IsVerified: true, Role: core.RoleAdmin},
+		readerToken:    {ID: "reader-id", IsVerified: true, Role: core.RoleUser},
+		"other-reader": {ID: "other-reader-id", IsVerified: true, Role: core.RoleUser},
+		"unknown-role": {ID: "unknown-role-id", IsVerified: true, Role: "unknown"},
 	}
 )
 
@@ -54,6 +54,34 @@ func (s fixtureSessions) AuthenticateSession(_ context.Context, token string) (c
 
 func (s fixtureSessions) Logout(context.Context, string) error {
 	return core.ErrSessionNotFound
+}
+
+func (s fixtureSessions) ListUsers(context.Context, core.ID) ([]accounts.ManagedUser, error) {
+	return []accounts.ManagedUser{{UserPublic: s[adminToken]}}, nil
+}
+
+func (s fixtureSessions) CreateUser(context.Context, core.ID, accounts.NewUser) (core.UserPublic, error) {
+	return core.UserPublic{}, core.ErrInvalidInput
+}
+
+func (s fixtureSessions) InviteUser(context.Context, core.ID, accounts.NewUser) (accounts.Invitation, error) {
+	return accounts.Invitation{}, core.ErrInvalidInput
+}
+
+func (s fixtureSessions) RenewInvitation(context.Context, core.ID, core.ID) (accounts.Invitation, error) {
+	return accounts.Invitation{}, core.ErrUserNotFound
+}
+
+func (s fixtureSessions) AcceptInvitation(context.Context, string, string) (core.UserPublic, error) {
+	return core.UserPublic{}, core.ErrTokenNotFound
+}
+
+func (s fixtureSessions) UpdateUserRole(context.Context, core.ID, core.ID, core.Role) (core.UserPublic, error) {
+	return core.UserPublic{}, core.ErrUserNotFound
+}
+
+func (s fixtureSessions) RevokeUserSessions(context.Context, core.ID, core.ID) (core.UserPublic, error) {
+	return core.UserPublic{}, core.ErrUserNotFound
 }
 
 func discardEvents(context.Context, journal.Event) {}
