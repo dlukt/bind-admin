@@ -36,6 +36,10 @@ RUN apt-get update \
 COPY --from=isc-build /install/usr/local /usr/local
 RUN ldconfig
 
+FROM trixie-browser AS isc-browser
+COPY --from=isc /usr/local /usr/local
+RUN ldconfig
+
 FROM ${BIND_VARIANT} AS fixture
 WORKDIR /opt/bind-test
 COPY fixture ./fixture

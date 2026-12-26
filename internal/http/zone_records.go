@@ -1,7 +1,9 @@
 package http
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,6 +15,7 @@ import (
 	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 	"github.com/dlukt/bind-admin/internal/views/pages"
+	"github.com/dlukt/namedzone"
 )
 
 const zoneRecordPageSize = 50
@@ -40,6 +43,9 @@ func zoneRecordsResultPath(detail, query string, page int) string {
 }
 
 func (h *handler) zoneMaster(r *http.Request, inventory *bind.Inventory, zone bind.Zone) (*bind.MasterFile, error) {
+	if zone.Type == namedzone.ZoneSecondary {
+		return nil, bind.ErrSecondaryReadOnly
+	}
 	if !zone.IsStaticPrimary() {
 		return nil, bind.ErrNotStaticPrimary
 	}
@@ -50,12 +56,32 @@ func (h *handler) zoneMaster(r *http.Request, inventory *bind.Inventory, zone bi
 	return master, master.Validate()
 }
 
+func (h *handler) readableZoneMaster(r *http.Request, inventory *bind.Inventory, zone bind.Zone) (*bind.MasterFile, error) {
+	if zone.Type != namedzone.ZoneSecondary {
+		return h.zoneMaster(r, inventory, zone)
+	}
+	master, err := h.bind.ReadSecondaryFile(r.Context(), inventory.WorkingDirectory, zone)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errSecondaryCopyMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	return master, master.Validate()
+}
+
+var errSecondaryCopyMissing = errors.New("secondary transfer copy is missing")
+
 func (h *handler) zoneRecordsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone, query string, page int) pages.ZoneRecordsData {
-	data := pages.ZoneRecordsData{Query: query, CanEdit: h.canEditZones(r)}
-	master, err := h.zoneMaster(r, inventory, zone)
+	secondary := zone.Type == namedzone.ZoneSecondary
+	data := pages.ZoneRecordsData{Query: query, CanEdit: !secondary && h.canEditZones(r), Secondary: secondary}
+	master, err := h.readableZoneMaster(r, inventory, zone)
 	if err != nil {
 		data.Problem = h.draftProblem(r, err, "BindMasterUnavailable")
 		return data
+	}
+	if secondary {
+		data.CopySerial = master.SOASerial()
 	}
 	data.ExportURL = zonePath(layouts.ZoneExportPath, zone.ID, string(zone.Type))
 	offset := (page - 1) * zoneRecordPageSize
@@ -211,7 +237,7 @@ func (h *handler) exportZone(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := requestIdentity(r).user.ID
 	target := access.Object{Kind: access.Zones, ID: zone.ID.GrantID()}
-	master, err := h.zoneMaster(r, inventory, zone)
+	master, err := h.readableZoneMaster(r, inventory, zone)
 	if err != nil {
 		h.audit(r, actor, target, journal.ExportZone, journal.Failed)
 		h.requestError(w, r, http.StatusUnprocessableEntity, h.draftProblem(r, err, "BindMasterUnavailable").Message)

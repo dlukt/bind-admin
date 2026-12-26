@@ -92,10 +92,14 @@ func (h *handler) activateDraft(w http.ResponseWriter, r *http.Request) {
 			data.Preview = &bind.DraftPreview{Validation: applied.Validation}
 		}
 		if len(preview.Zones) == 1 {
-			if preview.Zones[0].Declaration == bind.DraftRemove {
+			zone := preview.Zones[0]
+			switch {
+			case zone.Declaration == bind.DraftRemove:
 				data.BackURL = "/zones"
-			} else {
-				data.ZoneURL = zoneDetailPath(preview.Zones[0].ID, "primary")
+			case zone.Declaration.IsSecondary():
+				data.ZoneURL = zoneDetailPath(zone.ID, "secondary")
+			default:
+				data.ZoneURL = zoneDetailPath(zone.ID, "primary")
 			}
 		}
 	}

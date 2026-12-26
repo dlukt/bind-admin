@@ -75,6 +75,27 @@ func (b *Instance) proposeZoneAdditionFromDisk(ctx context.Context, target ZoneD
 }
 
 func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, target ZoneDeclarationTarget, masterFile string, create bool) (ZoneDeclarationProposal, error) {
+	file, offset, indent, err := b.zoneAdditionSite(inv, target)
+	if err != nil {
+		return ZoneDeclarationProposal{}, err
+	}
+	path, err := b.additionMasterFile(ctx, inv, masterFile, create)
+	if err != nil {
+		return ZoneDeclarationProposal{}, fmt.Errorf("masterfile: %w", err)
+	}
+	pathToken, err := zoneFileToken(path)
+	if err != nil {
+		return ZoneDeclarationProposal{}, err
+	}
+	before := file.syntax.Bytes()
+	insert := primaryDeclaration(target.ID, pathToken, before, offset, indent)
+	return ZoneDeclarationProposal{
+		ID: target.ID, File: zoneConfigEdit(file.path, before, offset, offset, insert),
+		MasterFilePath: path, MasterFileExists: !create,
+	}, nil
+}
+
+func (b *Instance) zoneAdditionSite(inv *Inventory, target ZoneDeclarationTarget) (*configFile, int, string, error) {
 	id := target.ID
 	var view *View
 	for _, candidate := range inv.Views {
@@ -84,11 +105,11 @@ func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, targ
 		}
 	}
 	if view == nil {
-		return ZoneDeclarationProposal{}, fmt.Errorf("%w: no view with the selected name and class", ErrZoneEditTarget)
+		return nil, 0, "", fmt.Errorf("%w: no view with the selected name and class", ErrZoneEditTarget)
 	}
 	for _, existing := range inv.FindZones(id) {
 		if zoneDeclarationGroup(existing.Type) == "" {
-			return ZoneDeclarationProposal{}, ErrZoneExists
+			return nil, 0, "", ErrZoneExists
 		}
 	}
 
@@ -101,28 +122,19 @@ func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, targ
 	}
 	file, include, err := b.zoneEditSource(inv, configPath)
 	if err != nil {
-		return ZoneDeclarationProposal{}, err
+		return nil, 0, "", err
 	}
-	before := file.syntax.Bytes()
-	offset, indent, err := zoneInsertion(view, file, include, before)
-	if err != nil {
-		return ZoneDeclarationProposal{}, err
-	}
+	offset, indent, err := zoneInsertion(view, file, include, file.syntax.Bytes())
+	return file, offset, indent, err
+}
 
-	path, err := b.additionMasterFile(ctx, inv, masterFile, create)
-	if err != nil {
-		return ZoneDeclarationProposal{}, fmt.Errorf("masterfile: %w", err)
-	}
+func zoneFileToken(path string) (string, error) {
 	pathToken := quote + strings.ReplaceAll(path, quote, escapedQuote) + quote
 	token, rest, err := nextConfigToken(pathToken)
 	if !validPath(path) || err != nil || rest != "" || token.value() != path {
-		return ZoneDeclarationProposal{}, fmt.Errorf("masterfile: %w: path cannot be quoted in BIND", errInvalidPath)
+		return "", fmt.Errorf("masterfile: %w: path cannot be quoted in BIND", errInvalidPath)
 	}
-	insert := primaryDeclaration(id, pathToken, before, offset, indent)
-	return ZoneDeclarationProposal{
-		ID: id, File: zoneConfigEdit(file.path, before, offset, offset, insert),
-		MasterFilePath: path, MasterFileExists: !create,
-	}, nil
+	return pathToken, nil
 }
 
 // ProposeZoneRemove prepares removal of the exact static primary declaration
@@ -274,13 +286,8 @@ func zoneInsertion(view *View, file *configFile, include *Include, before []byte
 	// The closing brace is an insertion point even when the start of the
 	// view is in another file. zoneEditSource has checked for shared files.
 	if !view.Implicit && view.close.file == file {
-		closeBrace := view.close.offset
-		lineStart := bytes.LastIndexByte(before[:closeBrace], '\n') + 1
-		prefix := before[lineStart:closeBrace]
-		if len(bytes.Trim(prefix, " \t")) == 0 {
-			return lineStart, string(prefix) + "\t", nil
-		}
-		return closeBrace, "\t", nil
+		offset, indent := blockInsertion(before, view.close.offset)
+		return offset, indent, nil
 	}
 	if !view.Implicit && include != nil && include.canAppend && include.scope.view == view.start {
 		return len(before), "", nil
@@ -288,27 +295,40 @@ func zoneInsertion(view *View, file *configFile, include *Include, before []byte
 	return 0, "", fmt.Errorf("%w: file does not declare zones in the selected view", ErrZoneEditTarget)
 }
 
+func blockInsertion(before []byte, closeBrace int) (int, string) {
+	line := bytes.LastIndexByte(before[:closeBrace], '\n') + 1
+	if prefix := before[line:closeBrace]; len(bytes.Trim(prefix, " \t")) == 0 {
+		return line, string(prefix) + "\t"
+	}
+	return closeBrace, "\t"
+}
+
 // Express these label bytes as DNS escapes so the configuration string lexer
 // can pass their meaning to BIND's DNS name parser.
 var zoneNameInConfig = strings.NewReplacer(`\\`, `\092`, `\"`, `\034`)
 
 func primaryDeclaration(id ZoneID, pathToken string, before []byte, offset int, indent string) string {
-	newline := "\n"
+	return zoneDeclarationText(id, before, offset, indent, []string{
+		"type primary;", "file " + pathToken + ";", "allow-update { none; };",
+		"dnssec-policy none;", "masterfile-format text;",
+	})
+}
+
+func configNewline(before []byte) string {
 	if first := bytes.IndexByte(before, '\n'); first > 0 && before[first-1] == '\r' {
-		newline = "\r\n"
+		return "\r\n"
 	}
+	return "\n"
+}
+
+func zoneDeclarationText(id ZoneID, before []byte, offset int, indent string, directives []string) string {
+	newline := configNewline(before)
 	var text strings.Builder
 	if offset > 0 && before[offset-1] != '\n' {
 		text.WriteString(newline)
 	}
 	fmt.Fprintf(&text, "%szone \"%s\" %s {%s", indent, zoneNameInConfig.Replace(id.Name), id.Class, newline)
-	for _, directive := range []string{
-		"type primary;",
-		"file " + pathToken + ";",
-		"allow-update { none; };",
-		"dnssec-policy none;",
-		"masterfile-format text;",
-	} {
+	for _, directive := range directives {
 		fmt.Fprintf(&text, "%s\t%s%s", indent, directive, newline)
 	}
 	fmt.Fprintf(&text, "%s};%s", indent, newline)

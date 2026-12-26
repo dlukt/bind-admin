@@ -123,6 +123,12 @@ func noticeMessage(kind string) string {
 		return "SystemdCompleted.stop"
 	case "systemd-restart":
 		return "SystemdCompleted.restart"
+	case "zone-notify":
+		return "BindTransferQueued.notify"
+	case "zone-refresh":
+		return "BindTransferQueued.refresh"
+	case "zone-retransfer":
+		return "BindTransferQueued.retransfer"
 	default:
 		return ""
 	}

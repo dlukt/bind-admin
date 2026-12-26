@@ -92,13 +92,14 @@ func (h *handler) zoneDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	section := layouts.ZonesSection()
-	page := h.applicationPage(r, section, http.StatusOK, "")
 	data := h.zoneDetailsData(r, inventory, zone)
-	if zone.IsStaticPrimary() {
+	if zone.IsStaticPrimary() || zone.Type == namedzone.ZoneSecondary {
 		records := h.zoneRecordsData(r, inventory, zone, term, number)
 		data.Records = &records
 	}
 	path := zoneRecordsResultPath(data.Zone.URL, term, number)
+	page := h.applicationPage(r, section, http.StatusOK, h.takeNotice(w, r, path))
+	data.CSRF = page.CSRF
 	h.bindResponse(w, r, page, http.StatusOK, path, datastar.Element{
 		ID: pages.ZoneStatusID, Component: pages.ZoneDetailsResult(page.Locale, data),
 	}, func(page layouts.ApplicationPage) templ.Component { return pages.ZoneDetails(page, data) })
@@ -141,6 +142,9 @@ func (h *handler) lookupZone(w http.ResponseWriter, r *http.Request, action jour
 
 func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone) pages.ZoneDetailsData {
 	data := pages.ZoneDetailsData{Zone: h.zoneRow(r, zone)}
+	if zone.Type == namedzone.ZoneSecondary && h.canEditZones(r) {
+		data.SecondaryEditURL = zonePath(layouts.SecondaryEditPath, zone.ID, string(zone.Type))
+	}
 	live := zone
 	if zone.InView != nil {
 		if !h.readBindObject(r, access.Zones, zone.InView.GrantID()) {
@@ -184,8 +188,17 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 		data.StatusProblem = "BindZoneStatusUnsupported"
 	case errors.Is(err, bind.ErrZoneStatusChanged):
 		data.StatusProblem = "BindZoneStatusChanged"
+	case zone.Type == namedzone.ZoneSecondary && errors.Is(err, bind.ErrZoneUnloaded):
+		data.StatusProblem = "BindSecondaryUnloaded"
 	default:
 		data.StatusProblem = bindProblemMessage(err, "BindZoneStatusUnavailable")
+	}
+	if h.grants.Allows(requestIdentity(r).user, access.Rule{
+		Permission: access.Operate, Object: access.Object{Kind: access.Zones, ID: zone.ID.GrantID()},
+	}) {
+		actions, err := h.bind.ZoneTransferActions(r.Context(), zone, err)
+		data.TransferActions = actions
+		data.TransferProblem = transferProblem(err, "BindZoneStatusUnavailable")
 	}
 
 	if len(inventory.FindZones(live.ID)) > 1 {

@@ -1,0 +1,110 @@
+package pages
+
+import (
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ SecondaryDeclaration(page layouts.ApplicationPage, data SecondaryDeclarationData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ page.Title() }</h1>
+				if data.editing() {
+					<p class="bind-note"><code>{ data.Zone.ID.Name } · { data.Zone.ID.View } · { data.Zone.ID.Class }</code></p>
+				}
+			</div>
+			<a href={ templ.SafeURL(data.returnURL()) } class="bind-link">{ page.Locale.Text("BindDraftBack") }</a>
+		</div>
+		<div class="bind-stack">
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else {
+				<form class="bind-panel bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit } data-on:input="$_zoneDraftChanged = true">
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					if data.editing() {
+						<input type="hidden" name="editor" value={ string(bind.DraftEditSecondary) }/>
+						@zoneIdentity(data.Zone.ID)
+					} else {
+						<input type="hidden" name="editor" value={ string(bind.DraftCreateSecondary) }/>
+						<div class="bind-fields">
+							@zoneInput(page.Locale, "name", "BindZoneName", true)
+							<div class="bind-field">
+								<label for="zone-form-view">{ page.Locale.Text("BindZoneViewClass") }</label>
+								<select id="zone-form-view" name="view-class" required>
+									for _, view := range data.Views {
+										<option value={ zoneViewOption(view) }>{ view.Name } · { view.Class }</option>
+									}
+								</select>
+							</div>
+						</div>
+					}
+					if data.KeepPrimaries {
+						<p class="bind-note">{ page.Locale.Text("BindSecondaryKeepPrimaries") }</p>
+					} else {
+						<div class="bind-field">
+							<label for="secondary-primaries">{ page.Locale.Text("BindSecondaryPrimaries") }</label>
+							<textarea id="secondary-primaries" name="primaries" rows="4" spellcheck="false" aria-describedby="secondary-primaries-help" required>{ data.Primaries }</textarea>
+							<p id="secondary-primaries-help" class="bind-note">{ page.Locale.Text("BindSecondaryPrimariesHelp") }</p>
+						</div>
+					}
+					<div class="bind-fields">
+						<div class="bind-field">
+							<label for="secondary-master-file">{ page.Locale.Text("BindSecondaryFile") }</label>
+							@input.Input(input.Props{
+								ID: "secondary-master-file", Name: "master-file", Value: data.File,
+								Attributes: templ.Attributes{"spellcheck": "false", "aria-describedby": "secondary-file-help"},
+							})
+						</div>
+						if !data.editing() {
+							@zoneInput(page.Locale, "config-path", "BindZoneConfigPath", false)
+						}
+					</div>
+					<p id="secondary-file-help" class="bind-note">{ page.Locale.Text("BindSecondaryFileHelp") }</p>
+					@draftPreviewButton(page.Locale, "BindDraftPreviewAction")
+				</form>
+				@draftFeedback(page.Locale)
+				@DraftPreviewResult(page.Locale, DraftPageData{})
+			}
+		</div>
+	}
+}
+
+templ zoneTransferPanel(locale localize.Locale, data ZoneDetailsData) {
+	if len(data.TransferActions) != 0 || data.TransferProblem != "" {
+		<section class="bind-panel" aria-labelledby="zone-transfer-title">
+			<h2 id="zone-transfer-title">{ locale.Text("BindTransferActions") }</h2>
+			if data.TransferProblem != "" {
+				@bindIssue(locale, BindProblem{Message: data.TransferProblem})
+			} else {
+				<ul class="bind-facts">
+					for _, action := range data.TransferActions {
+						<li>@zoneTransferConfirmation(locale, data.Zone, action, data.CSRF)</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+templ zoneTransferConfirmation(locale localize.Locale, zone ZoneRow, action bind.ZoneTransferAction, csrf string) {
+	<details>
+		<summary class="bind-link cursor-pointer">{ locale.Text("BindTransferAction." + string(action)) }</summary>
+		<form method="post" action={ templ.SafeURL(layouts.ZoneTransferPath + string(action)) } class="bind-stack mt-2">
+			<input type="hidden" name="csrf" value={ csrf }/>
+			@zoneIdentity(zone.ID)
+			<input type="hidden" name="type" value={ zone.Type }/>
+			<p class="bind-note">
+				<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { locale.Text("BindTransferEffect." + string(action)) }
+			</p>
+			<div>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline}) {
+					{ locale.Text("BindTransferConfirm." + string(action)) }
+				}
+			</div>
+		</form>
+	</details>
+}

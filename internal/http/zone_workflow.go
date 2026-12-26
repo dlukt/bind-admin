@@ -26,6 +26,8 @@ func (h *handler) registerZoneWorkflow(mux *http.ServeMux) {
 	edit := endpoint{rule: draftPreviewAccess.rule, action: journal.ViewPage}
 	mux.HandleFunc("GET "+layouts.ZoneCreatePath, h.authorize(edit, h.zoneDeclaration(false)))
 	mux.HandleFunc("GET "+layouts.ZoneImportPath, h.authorize(edit, h.zoneDeclaration(true)))
+	mux.HandleFunc("GET "+layouts.SecondaryCreatePath, h.authorize(edit, h.createSecondary))
+	mux.HandleFunc("GET "+layouts.SecondaryEditPath, h.authorize(edit, h.editSecondary))
 	mux.HandleFunc("GET "+layouts.ZoneRecordsPath, h.authorize(edit, h.rrsetEditor))
 	mux.HandleFunc("GET "+layouts.ZoneExportPath, h.authorize(endpoint{
 		rule: sectionAccess["/zones"], action: journal.ExportZone,
@@ -63,6 +65,9 @@ func (h *handler) zoneDeclaration(importing bool) http.HandlerFunc {
 
 func browserDraftChanges(fields url.Values) ([]bind.DraftChange, string, error) {
 	mode, name := fields.Get("editor"), fields.Get("name")
+	if bind.DraftDeclaration(mode).IsSecondary() {
+		return secondaryDraftChanges(fields)
+	}
 	view, class := fields.Get("view"), fields.Get("class")
 	back := "/zones"
 	if mode == "create" || mode == "import" {
@@ -70,12 +75,11 @@ func browserDraftChanges(fields url.Values) ([]bind.DraftChange, string, error) 
 		if mode == "import" {
 			back = layouts.ZoneImportPath
 		}
-		viewClass := fields.Get("view-class")
-		split := strings.LastIndexByte(viewClass, '/')
-		if split <= 0 || split == len(viewClass)-1 {
+		var ok bool
+		view, class, ok = splitZoneViewClass(fields.Get("view-class"))
+		if !ok {
 			return nil, back, bind.ErrDraftChange
 		}
-		view, class = viewClass[:split], viewClass[split+1:]
 	}
 	if !validBindQuery(name, 1024) || !validBindQuery(view, 1024) || !validBindQuery(class, 16) {
 		return nil, back, bind.ErrDraftChange

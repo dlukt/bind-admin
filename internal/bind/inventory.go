@@ -78,6 +78,8 @@ type Zone struct {
 	MasterFile       *ZoneFile
 	InView           *ZoneID
 	EffectiveOptions OptionSet
+
+	close configPosition
 }
 
 // View holds its typed declaration and configured options. The Zones and
@@ -306,7 +308,7 @@ func parseZone(stmt configStatement, view View, global OptionSet, directory stri
 	}
 
 	declared := collectOptions(stmt.body)
-	zone := Zone{ID: id, Source: stmt.source()}
+	zone := Zone{ID: id, Source: stmt.source(), close: stmt.close}
 	if err := zone.readDataSource(stmt, declared, directory); err != nil {
 		return Zone{}, err
 	}
