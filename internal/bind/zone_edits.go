@@ -198,14 +198,20 @@ func isStaticPrimary(zone Zone) bool {
 	}
 	for _, update := range opts["allow-update"] {
 		stmt := update.statement
-		if !plainBlock(stmt) || stmt.arguments() != "" || len(stmt.body) > 1 {
+		// BIND marks an explicitly empty ACL as dynamic. Its static form
+		// is the built-in "none" ACL, which is equivalent to "!any".
+		if !plainBlock(stmt) || stmt.arguments() != "" || len(stmt.body) == 0 {
 			return false
 		}
-		if len(stmt.body) == 1 {
-			item := stmt.body[0]
-			token, rest, err := nextConfigToken(item.node.HeadRaw)
+		for _, item := range stmt.body {
+			head := skipTrivia(item.node.HeadRaw)
+			word := "none"
+			if suffix, negated := strings.CutPrefix(head, "!"); negated {
+				head, word = suffix, "any"
+			}
+			token, rest, err := nextConfigToken(head)
 			if err != nil || !token.isWord() || item.node.HasBlock ||
-				!strings.EqualFold(token.value(), "none") || skipTrivia(rest) != "" {
+				!strings.EqualFold(token.value(), word) || skipTrivia(rest) != "" {
 				return false
 			}
 		}

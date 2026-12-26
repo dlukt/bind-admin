@@ -123,7 +123,7 @@ zone "." { type redirect; file "redirect.db"; };
 		"} /* semicolon gap */ ;"
 	const suffix = " // trailing annotation\r\nzone \"other.test\" { type primary; file \"other.db\"; };\r\n"
 	writeFile(t, path, prefix+statement+suffix)
-	const child = "type MASTER;\nfile \"stale.db\";\nallow-update { /* keep */ NONE; };\n"
+	const child = "type MASTER;\nfile \"stale.db\";\nallow-update { /* keep */ ! ANY; NONE; };\n"
 	writeFile(t, filepath.Join(cfg.WorkDir, "root-options.conf"), child)
 
 	b := openInstance(t, cfg)
@@ -213,6 +213,8 @@ func TestProposeZoneRemoveRejectsNonStaticOrReferencedZones(t *testing.T) {
 		{"missing declaration", "", ZoneID{}, ErrZoneNotFound},
 		{"without file", `zone "example.test" { type primary; };`, ZoneID{}, ErrNotStaticPrimary},
 		{"update ACL", `zone "example.test" { type primary; file "zone.db"; allow-update { 192.0.2.1; }; };`, ZoneID{}, ErrNotStaticPrimary},
+		{"empty update ACL", `zone "example.test" { type primary; file "zone.db"; allow-update {}; };`, ZoneID{}, ErrNotStaticPrimary},
+		{"named update ACL", `acl "no-updates" { none; }; zone "example.test" { type primary; file "zone.db"; allow-update { no-updates; }; };`, ZoneID{}, ErrNotStaticPrimary},
 		{"inherited update ACL", `options { allow-update { any; }; }; zone "example.test" { type primary; file "zone.db"; };`, ZoneID{}, ErrNotStaticPrimary},
 		{"update policy", `zone "example.test" { type primary; file "zone.db"; update-policy local; };`, ZoneID{}, ErrNotStaticPrimary},
 		{"inline signing", `zone "example.test" { type primary; file "zone.db"; inline-signing yes; };`, ZoneID{}, ErrNotStaticPrimary},
