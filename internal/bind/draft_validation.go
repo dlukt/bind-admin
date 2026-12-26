@@ -1,0 +1,190 @@
+package bind
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// DraftValidation is the displayable result of checking a candidate. It
+// contains source positions and recognized diagnostics, never process output.
+type DraftValidation struct {
+	Checks []DraftCheck
+}
+
+type DraftCheck struct {
+	Command     string
+	Zone        ZoneID
+	Passed      bool
+	Diagnostics []DraftDiagnostic
+}
+
+type DraftDiagnostic struct {
+	Source  Source
+	Message string
+}
+
+var errCandidateIncludePattern = errors.New("configuration include patterns cannot be staged")
+
+// Passed requires both configuration checks and every targeted zone check
+// that ran. A staging or process error must also be handled by the caller.
+func (v DraftValidation) Passed() bool {
+	return len(v.Checks) >= 2 && !slices.ContainsFunc(v.Checks, func(check DraftCheck) bool { return !check.Passed })
+}
+
+// ValidateDraft checks proposed bytes without replacing live files. It keeps
+// the checker's initial and effective working directories and substitutes
+// private copies at the resolved include and masterfile operands.
+func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result DraftValidation, err error) {
+	if draft == nil {
+		return result, ErrDraftChange
+	}
+	if len(draft.files) == 0 {
+		return result, nil
+	}
+	inputs := newCandidateInputs(b, draft)
+	scan, err := b.scanConfigFrom(ctx, inputs.open)
+	if err != nil {
+		return result, err
+	}
+	if !slices.Equal(draft.configPaths, configPaths(scan.main, scan.directory, scan.includes)) {
+		return result, ErrDraftConflict
+	}
+	workspace, err := openCandidateWorkspace(b.cfg.StateDir, inputs)
+	if err != nil {
+		return result, err
+	}
+	defer func() { err = errors.Join(err, workspace.close()) }()
+
+	if err := workspace.stageConfig(ctx, scan); err != nil {
+		return result, err
+	}
+	main := workspace.config[0]
+	confSource := Source{File: main.source, Line: 1}
+	// The checker's -c flag suppresses loading shared libraries from
+	// plugin declarations while still checking BIND configuration syntax.
+	conf, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf"}, confSource,
+		b.cfg.WorkDir, b.cfg.Tools.CheckConf, "-c", main.path())
+	result.Checks = append(result.Checks, conf)
+	if err != nil || !conf.Passed {
+		return result, err
+	}
+	inv, err := scan.inventory(ctx)
+	if err != nil {
+		return result, err
+	}
+	zones, err := workspace.stageMasters(ctx, inv)
+	if err != nil {
+		return result, err
+	}
+	if err := inputs.verifyBases(ctx, draft); err != nil {
+		return result, err
+	}
+	load, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf -z"}, confSource,
+		b.cfg.WorkDir, b.cfg.Tools.CheckConf, "-c", "-z", main.path())
+	result.Checks = append(result.Checks, load)
+	if err != nil {
+		return result, err
+	}
+	affected := make(map[ZoneID]bool, len(draft.preview.Zones))
+	for _, zone := range draft.preview.Zones {
+		if zone.Declaration != DraftRemove {
+			affected[zone.ID] = true
+		}
+	}
+	for _, candidate := range zones {
+		id := candidate.zone.ID
+		if !affected[id] || !isStaticPrimary(candidate.zone) {
+			continue
+		}
+		format := "text"
+		if candidate.raw {
+			format = "raw"
+		}
+		// The configured integrity and name-check policies are checked by
+		// -z. The direct file check does not need to resolve external names.
+		check, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkzone", Zone: id},
+			Source{File: candidate.master.source, Line: 1}, scan.directory, b.cfg.Tools.CheckZone,
+			"-i", "none", "-k", "ignore", "-f", format, "-c", id.Class, "--", id.Name, candidate.master.path())
+		result.Checks = append(result.Checks, check)
+		if err != nil {
+			return result, err
+		}
+	}
+	return result, nil
+}
+
+const draftDiagnosticLimit = 32
+
+func (c *candidateWorkspace) check(ctx context.Context, runner commandRunner, check DraftCheck, fallback Source, dir, tool string, args ...string) (DraftCheck, error) {
+	output, err := runner.runCaptured(ctx, dir, []*os.File{c.handle}, tool, args...)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() < 0) {
+		return check, err
+	}
+	check.Passed = err == nil
+	for _, stream := range []string{output.stdout, output.stderr} {
+		for line := range strings.SplitSeq(stream, "\n") {
+			diagnostic, ok := c.positionedDiagnostic(line)
+			if ok && !slices.ContainsFunc(check.Diagnostics, func(prior DraftDiagnostic) bool {
+				return prior.Source.File == diagnostic.Source.File && prior.Source.Line == diagnostic.Source.Line && prior.Message == diagnostic.Message
+			}) {
+				check.Diagnostics = append(check.Diagnostics, diagnostic)
+				if len(check.Diagnostics) == draftDiagnosticLimit {
+					return check, nil
+				}
+			}
+		}
+	}
+	if !check.Passed && len(check.Diagnostics) == 0 {
+		check.Diagnostics = append(check.Diagnostics, DraftDiagnostic{Source: fallback})
+	}
+	return check, nil
+}
+
+func (c *candidateWorkspace) positionedDiagnostic(line string) (DraftDiagnostic, bool) {
+	line = strings.TrimPrefix(line, "dns_master_load: ")
+	line = strings.TrimPrefix(line, "dns_rdata_fromtext: ")
+	path, detail, found := strings.Cut(line, ":")
+	if !found || c.files[path] == nil {
+		return DraftDiagnostic{}, false
+	}
+	file := c.files[path]
+	number, message, _ := strings.Cut(detail, ":")
+	n, err := strconv.Atoi(number)
+	if err != nil || n < 1 || n > file.lines {
+		return DraftDiagnostic{}, false
+	}
+	return DraftDiagnostic{
+		Source: Source{File: file.source, Line: n}, Message: safeDraftDiagnostic(strings.TrimSpace(message)),
+	}, true
+}
+
+func safeDraftDiagnostic(message string) string {
+	if strings.HasPrefix(message, "near '") {
+		// RDATA diagnostics contain an arbitrary input token before the
+		// reason. Use only a recognized reason at the end of the line.
+		if end := strings.LastIndex(message, "': "); end >= 0 {
+			message = message[end+3:]
+		}
+	}
+	switch message {
+	case "bad dotted quad", "bad IPv6 address", "bad zone", "file not found",
+		"invalid number", "not a valid number", "out of range", "permission denied",
+		"syntax error", "unexpected end of input", "unknown RR type":
+		return message
+	}
+	for _, reason := range []string{
+		"unknown option", "unknown RR type", "unexpected token", "unexpected end of input",
+		"bad owner name", "bad name", "missing ';'",
+	} {
+		if strings.HasPrefix(message, reason+" ") || strings.HasPrefix(message, reason+":") {
+			return reason
+		}
+	}
+	return ""
+}

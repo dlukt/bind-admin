@@ -21,9 +21,14 @@ templ DraftPreviewResult(locale localize.Locale, preview bind.DraftPreview, prob
 	<div id={ DraftPreviewID } class="bind-stack bind-draft" aria-live="polite">
 		if problem.Message != "" {
 			@bindIssue(locale, problem)
-		} else if len(preview.Files) == 0 {
+		}
+		if len(preview.Validation.Checks) > 0 {
+			@draftValidation(locale, preview.Validation)
+		}
+		if len(preview.Files) == 0 && problem.Message == "" {
 			<p class="application-empty" role="status">{ locale.Text("BindDraftNoChanges") }</p>
-		} else {
+		}
+		if len(preview.Files) > 0 {
 			<section class="bind-panel" aria-labelledby="draft-actions-title">
 				<h2 id="draft-actions-title">{ locale.Text("BindDraftActions") }</h2>
 				<ul>
@@ -79,4 +84,41 @@ templ DraftPreviewResult(locale localize.Locale, preview bind.DraftPreview, prob
 			</section>
 		}
 	</div>
+}
+
+templ draftValidation(locale localize.Locale, validation bind.DraftValidation) {
+	<section class="bind-panel" aria-labelledby="draft-validation-title">
+		<h2 id="draft-validation-title">{ locale.Text("BindDraftValidation") }</h2>
+		<ul>
+			for _, check := range validation.Checks {
+				<li>
+					<code>{ check.Command }</code>
+					if check.Zone.Name != "" {
+						· <code>{ check.Zone.Name } · { check.Zone.View } · { check.Zone.Class }</code>
+					}
+					if check.Passed {
+						<span class="bind-note">{ locale.Text("BindDraftCheckPassed") }</span>
+					} else {
+						<span class="bind-issue">{ locale.Text("BindDraftCheckFailed") }</span>
+					}
+					if len(check.Diagnostics) > 0 {
+						<ul>
+							for _, diagnostic := range check.Diagnostics {
+								<li>
+									if diagnostic.Source.File != "" {
+										<code>{ diagnostic.Source.File + ":" + strconv.Itoa(diagnostic.Source.Line) }</code>
+									}
+									if diagnostic.Message != "" {
+										{ diagnostic.Message }
+									} else {
+										{ locale.Text("BindDraftCheckDiagnostic") }
+									}
+								</li>
+							}
+						</ul>
+					}
+				</li>
+			}
+		</ul>
+	</section>
 }

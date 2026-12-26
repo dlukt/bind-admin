@@ -36,11 +36,22 @@ type commandResult struct {
 }
 
 func (r commandRunner) run(ctx context.Context, dir, program string, args ...string) (commandResult, error) {
+	result, err := r.runCaptured(ctx, dir, nil, program, args...)
+	if err != nil {
+		return commandResult{}, err
+	}
+	return result, nil
+}
+
+// runCaptured leaves bounded diagnostics available after a nonzero exit. Its
+// caller must project the output before returning it to any other layer.
+func (r commandRunner) runCaptured(ctx context.Context, dir string, files []*os.File, program string, args ...string) (commandResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
+	cmd.ExtraFiles = files
 	// Use a stable locale and keep the service environment out of subprocesses.
 	cmd.Env = []string{"LC_ALL=C"}
 	cmd.WaitDelay = 100 * time.Millisecond
@@ -55,10 +66,7 @@ func (r commandRunner) run(ctx context.Context, dir, program string, args ...str
 	if output.exceeded {
 		return commandResult{}, ErrOutputLimit
 	}
-	if err != nil {
-		return commandResult{}, err
-	}
-	return commandResult{stdout: output.stdout.String(), stderr: output.stderr.String()}, nil
+	return commandResult{stdout: output.stdout.String(), stderr: output.stderr.String()}, err
 }
 
 type commandOutput struct {

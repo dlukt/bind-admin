@@ -57,7 +57,8 @@ func TestDraftPreviewResponses(t *testing.T) {
 		return r
 	}
 	hidden := []string{"private-draft-comment", "private-original-token", "private-submitted-token", "window.injected", hex.EncodeToString(digest[:])}
-	visible := []string{"Betroffene Views", "Geladene SOA-Serial", "1301", "192.0.2.9", "rndc reload", "[redacted]", `id="` + pages.DraftPreviewID + `"`}
+	visible := []string{"Betroffene Views", "Geladene SOA-Serial", "1301", "192.0.2.9", "rndc reload", "[redacted]",
+		"BIND-Prüfung", "named-checkconf -z", "named-checkzone", "Bestanden", `id="` + pages.DraftPreviewID + `"`}
 	verifyPreview := func(rec *httptest.ResponseRecorder, visible []string) {
 		t.Helper()
 		assertBindResponse(t, rec, http.StatusOK, visible, hidden)
@@ -105,6 +106,21 @@ func TestDraftPreviewResponses(t *testing.T) {
 	malformed := makeForm(adminToken, csrf, payload(badRDATA))
 	malformed.Header.Set(datastar.RequestHeader, "true")
 	assertBindResponse(t, send(h, malformed), http.StatusOK, []string{"Lesen der Zonendatei"}, hidden)
+
+	checkConf := `#!/bin/sh
+for arg do path=$arg; done
+printf '%s:1: unknown option "private-checker-output"\n' "$path" >&2
+exit 1
+`
+	if err := os.WriteFile(fixture.config.Tools.CheckConf, []byte(checkConf), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	checkVisible := []string{"BIND-Prüfung", "Fehlgeschlagen", "named.conf:1", "unknown option", "Maskierter Dateidiff"}
+	checkHidden := append(hidden, "private-checker-output", "/proc/self/fd/", "named-checkconf -z")
+	assertBindResponse(t, send(h, makeForm(adminToken, csrf, payload(changes))), http.StatusUnprocessableEntity, checkVisible, checkHidden)
+	checkPatch := makeForm(adminToken, csrf, payload(changes))
+	checkPatch.Header.Set(datastar.RequestHeader, "true")
+	assertBindResponse(t, send(h, checkPatch), http.StatusOK, checkVisible, checkHidden)
 	if data, err := os.ReadFile(filepath.Join(fixture.dir, "internal.db")); err != nil || string(data) != original {
 		t.Fatalf("preview modified the masterfile: %v", err)
 	}
@@ -145,6 +161,7 @@ func checkDraftPreviewBrowser(t *testing.T, ctx context.Context, browser *cdpCon
 	if err := browser.waitExpr(ctx, session, fmt.Sprintf(`(() => {
 		const preview = document.getElementById(%q);
 		return preview.textContent.includes('192.0.2.9') && preview.textContent.includes('[redacted]')
+			&& preview.textContent.includes('named-checkzone') && preview.textContent.includes('Passed')
 			&& !preview.outerHTML.includes('private-browser-comment')
 			&& document.scripts[0].nonce === window.previewDocumentNonce;
 	})()`, pages.DraftPreviewID)); err != nil {

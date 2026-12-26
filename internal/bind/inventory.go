@@ -28,6 +28,7 @@ type Include struct {
 
 	scope     configScope
 	resume    configPosition
+	argument  configPosition
 	canAppend bool
 }
 
@@ -64,6 +65,8 @@ type ZoneFile struct {
 	Name   string
 	Path   string
 	Source Source
+
+	argument configPosition
 }
 
 // Zone combines its typed declaration and configured effective options.
@@ -130,6 +133,10 @@ func (b *Instance) Inventory(ctx context.Context) (*Inventory, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scan.inventory(ctx)
+}
+
+func (scan *configScan) inventory(ctx context.Context) (*Inventory, error) {
 	inv := &Inventory{
 		MainConfig:       scan.main,
 		WorkingDirectory: scan.directory,
@@ -367,7 +374,10 @@ func (z *Zone) readDataSource(stmt configStatement, declared OptionSet, director
 		if err != nil {
 			return file.statement.problem(err)
 		}
-		z.MasterFile = &ZoneFile{Name: name, Path: absoluteBINDPath(directory, name), Source: file.Source}
+		z.MasterFile = &ZoneFile{
+			Name: name, Path: absoluteBINDPath(directory, name), Source: file.Source,
+			argument: file.statement.argument,
+		}
 	}
 	return nil
 }

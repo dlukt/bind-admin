@@ -39,9 +39,26 @@ func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
 		draft, err := h.bind.ProposeDraft(r.Context(), changes...)
 		if err != nil {
 			status, result = http.StatusUnprocessableEntity, journal.Failed
-			problem = h.draftProblem(r, err)
+			problem = h.draftProblem(r, err, "BindDraftFailed")
 		} else {
 			preview = draft.Preview()
+			if len(preview.Files) != 0 {
+				preview.Validation, err = h.bind.ValidateDraft(r.Context(), draft)
+				if err != nil {
+					problem = h.draftProblem(r, err, "BindDraftValidationFailed")
+				}
+				if err != nil || !preview.Validation.Passed() {
+					status, result = http.StatusUnprocessableEntity, journal.Failed
+				}
+				for _, check := range preview.Validation.Checks {
+					for i := range check.Diagnostics {
+						source := &check.Diagnostics[i].Source
+						if !h.readBindObject(r, access.Configuration, source.File) {
+							*source = bind.Source{}
+						}
+					}
+				}
+			}
 		}
 	}
 	h.audit(r, requestIdentity(r).user.ID, draftPreviewAccess.rule.Object, draftPreviewAccess.action, result)
@@ -98,7 +115,7 @@ func decodeDraft(body io.Reader, target any) error {
 
 // Draft diagnostics are assembled from known messages and source positions.
 // A process error, decoder error or parser message can contain raw input.
-func (h *handler) draftProblem(r *http.Request, err error) pages.BindProblem {
+func (h *handler) draftProblem(r *http.Request, err error, fallback string) pages.BindProblem {
 	messages := []struct {
 		err     error
 		message string
@@ -123,7 +140,7 @@ func (h *handler) draftProblem(r *http.Request, err error) pages.BindProblem {
 		{bind.ErrZoneMembership, "BindDraftMembership"},
 		{bind.ErrZoneClass, "BindDraftClass"},
 	}
-	problem := pages.BindProblem{Message: bindProblemMessage(err, "BindDraftFailed")}
+	problem := pages.BindProblem{Message: bindProblemMessage(err, fallback)}
 	for _, entry := range messages {
 		if errors.Is(err, entry.err) {
 			problem.Message = entry.message
