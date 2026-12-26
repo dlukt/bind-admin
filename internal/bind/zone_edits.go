@@ -368,33 +368,54 @@ func checkReadableMasterFile(path resolvedPath) error {
 }
 
 func (b *Instance) checkZoneWriteGrant(path resolvedPath) error {
+	dir, err := b.openZoneWriteDir(path)
+	if err != nil {
+		return err
+	}
+	return dir.Close()
+}
+
+func (b *Instance) openZoneWriteDir(path resolvedPath) (dir *os.Root, err error) {
 	parent := filepath.Dir(path.absolute())
 	readDir, err := b.read.resolve("", parent)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	writeDir, err := b.write.resolve("", parent)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	root, err := writeDir.openDir()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = root.Close()
+		}
+	}()
+	writeInfo, err := root.Stat(".")
+	if err != nil {
+		return nil, err
 	}
 	if !readDir.info.IsDir() || readDir.absolute() != parent || writeDir.absolute() != parent ||
-		!os.SameFile(readDir.info, writeDir.info) {
-		return fmt.Errorf("%w: read and write grants resolve to different directories", ErrZoneEditTarget)
+		!os.SameFile(readDir.info, writeInfo) {
+		return nil, fmt.Errorf("%w: read and write grants resolve to different directories", ErrZoneEditTarget)
 	}
-	info, err := writeDir.root.dir.Lstat(filepath.Join(writeDir.rel, filepath.Base(path.absolute())))
+	info, err := root.Lstat(filepath.Base(path.absolute()))
 	if path.info == nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return root, nil
 		}
 		if err == nil {
-			return fs.ErrExist
+			return nil, fs.ErrExist
 		}
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !os.SameFile(path.info, info) {
-		return fmt.Errorf("%w: read and write grants resolve to different files", ErrZoneEditTarget)
+		return nil, fmt.Errorf("%w: read and write grants resolve to different files", ErrZoneEditTarget)
 	}
-	return nil
+	return root, nil
 }
