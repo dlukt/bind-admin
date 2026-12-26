@@ -1,4 +1,4 @@
-.PHONY: init dev dev-watch build test test-e2e test-bind generate fmt tidy css component
+.PHONY: init dev dev-watch build test test-e2e test-bind generate generate-sql fmt tidy css component
 
 .DEFAULT_GOAL := test
 
@@ -14,6 +14,9 @@ init:
 
 generate:
 	go tool templ generate
+
+generate-sql:
+	go tool sqlc generate
 
 fmt:
 	go tool templ fmt .

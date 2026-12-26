@@ -1,0 +1,17 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "internal/journal/migrations/postgres"
+    queries: "internal/journal/queries/postgres"
+    gen:
+      go:
+        package: "postgres"
+        out: "internal/journal/db/postgres"
+        sql_package: "pgx/v5"
+  - engine: "sqlite"
+    schema: "internal/journal/migrations/sqlite3"
+    queries: "internal/journal/queries/sqlite3"
+    gen:
+      go:
+        package: "sqlite"
+        out: "internal/journal/db/sqlite"
