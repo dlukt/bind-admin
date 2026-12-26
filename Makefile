@@ -23,6 +23,8 @@ fmt:
 tidy:
 	go mod tidy
 
+dev dev-watch: export BIND_ADMIN_STATE_DIR ?= $(CURDIR)/.bind-admin
+
 dev: generate
 	go run ./cmd/server
 

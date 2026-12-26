@@ -4,7 +4,7 @@ A web UI project for managing BIND 9. The initial Go scaffold serves a home page
 
 ## Quick start
 
-Install Go 1.27 or newer and Make. With automatic toolchain selection, Go fetches the pinned Go 1.27.5 toolchain when needed. The templ, shadcn-templ, and Air CLIs are pinned in `go.mod`.
+Install Go 1.27.5 or newer and Make. Go can fetch a compatible toolchain automatically. The templ, shadcn-templ, and Air CLIs are pinned in `go.mod`.
 
 ```sh
 make test
@@ -25,11 +25,45 @@ make build
 ADDR=:8080 BASE_URL=https://example.com ./bin/server
 ```
 
+## Local accounts
+
+The server initializes the account schema on startup. To create the first
+administrator, run the following command as the service user with the same
+account database settings as the server.
+
+```sh
+./bin/server bootstrap-admin --email admin@example.com --username admin
+```
+
+The command prompts for the password twice without echoing it on a terminal.
+When stdin is redirected, it reads the password from the first line. The command
+creates an administrator only if the database has no administrator.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BIND_ADMIN_AUTH_BACKEND` | `sqlite` | Account storage backend, either `sqlite` or `postgres`. |
+| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Directory containing `accounts.sqlite3`. `make dev` and `make dev-watch` default to `.bind-admin` in the project directory. |
+| `BIND_ADMIN_POSTGRES_DSN` | | Connection string for PostgreSQL 19 or newer. Required when `BIND_ADMIN_AUTH_BACKEND=postgres`. The account schema needs permission to create tables and indexes. |
+
+For an administrator in the development database, use
+`BIND_ADMIN_STATE_DIR="$PWD/.bind-admin"` with the bootstrap command. For SQLite
+deployments, give the service user write access to a private state directory.
+For PostgreSQL, supply the DSN in the service environment.
+
+`make test` runs the SQLite account integration test. To run both backends,
+provide a PostgreSQL 19+ test database URL. Its user needs permission to create a
+test schema, which the test removes when it finishes.
+
+```sh
+BIND_ADMIN_TEST_POSTGRES_DSN='postgres://localhost/bind_admin_test' go test -count=1 ./internal/accounts
+```
+
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
 | `cmd/server` | Server entry point and listener |
+| `internal/accounts` | Local accounts, database setup, and session operations |
 | `internal/http` | Routes, environment configuration, security headers, and asset serving |
 | `internal/views` | templ page and base layout sources |
 | `internal/datastar` | Request parsing and HTML/SSE response helpers for Datastar endpoints |
