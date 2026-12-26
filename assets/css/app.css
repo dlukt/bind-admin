@@ -606,6 +606,23 @@ html:has(#application-no-script) .application-script-control {
   gap: 1rem;
 }
 
+.bind-draft .bind-panel {
+  min-width: 0;
+}
+
+.bind-draft h3 {
+  overflow-wrap: anywhere;
+}
+
+.bind-draft-diff {
+  overflow-x: auto;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
 .bind-stack + .application-section-grid {
   margin-top: 1.25rem;
 }

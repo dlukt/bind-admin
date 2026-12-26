@@ -130,14 +130,18 @@ func (b *Instance) ReadMasterFile(ctx context.Context, workingDir string, id Zon
 		return nil, errInvalidPath
 	}
 	return scanMasterFile(ctx, id, path, func(name string, remaining int64) (string, string, error) {
-		file, resolved, err := b.OpenRead(workingDir, name)
-		if err != nil {
-			return "", "", err
-		}
-		defer file.Close()
-		data, err := io.ReadAll(io.LimitReader(file, remaining+1))
-		return resolved, string(data), err
+		return b.loadMasterSource(workingDir, name, remaining)
 	})
+}
+
+func (b *Instance) loadMasterSource(workingDir, name string, remaining int64) (string, string, error) {
+	file, resolved, err := b.OpenRead(workingDir, name)
+	if err != nil {
+		return "", "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, remaining+1))
+	return resolved, string(data), err
 }
 
 func scanMasterFile(ctx context.Context, id ZoneID, name string, load masterLoader) (*MasterFile, error) {

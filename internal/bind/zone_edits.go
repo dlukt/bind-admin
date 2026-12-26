@@ -52,16 +52,16 @@ type ZoneDeclarationProposal struct {
 // masterfile paths start at the configured directory for newly managed zones.
 // The target must be absent and covered by both read and write grants.
 func (b *Instance) ProposeZoneCreate(ctx context.Context, target ZoneDeclarationTarget, masterFile string) (ZoneDeclarationProposal, error) {
-	return b.proposeZoneAddition(ctx, target, masterFile, true)
+	return b.proposeZoneAdditionFromDisk(ctx, target, masterFile, true)
 }
 
 // ProposeZoneImport prepares a declaration for an existing readable text
 // masterfile. Relative masterfile paths start at BIND's final working directory.
 func (b *Instance) ProposeZoneImport(ctx context.Context, target ZoneDeclarationTarget, masterFile string) (ZoneDeclarationProposal, error) {
-	return b.proposeZoneAddition(ctx, target, masterFile, false)
+	return b.proposeZoneAdditionFromDisk(ctx, target, masterFile, false)
 }
 
-func (b *Instance) proposeZoneAddition(ctx context.Context, target ZoneDeclarationTarget, masterFile string, create bool) (ZoneDeclarationProposal, error) {
+func (b *Instance) proposeZoneAdditionFromDisk(ctx context.Context, target ZoneDeclarationTarget, masterFile string, create bool) (ZoneDeclarationProposal, error) {
 	id, err := NewZoneID(target.ID.View, target.ID.Class, target.ID.Name)
 	if err != nil {
 		return ZoneDeclarationProposal{}, err
@@ -70,6 +70,12 @@ func (b *Instance) proposeZoneAddition(ctx context.Context, target ZoneDeclarati
 	if err != nil {
 		return ZoneDeclarationProposal{}, err
 	}
+	target.ID = id
+	return b.proposeZoneAddition(ctx, inv, target, masterFile, create)
+}
+
+func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, target ZoneDeclarationTarget, masterFile string, create bool) (ZoneDeclarationProposal, error) {
+	id := target.ID
 	var view *View
 	for _, candidate := range inv.Views {
 		if candidate.Name == id.View && candidate.Class == id.Class {
@@ -131,16 +137,24 @@ func (b *Instance) ProposeZoneRemove(ctx context.Context, id ZoneID) (ZoneDeclar
 	if err != nil {
 		return ZoneDeclarationProposal{}, err
 	}
-	matches := inv.FindZones(id)
-	if len(matches) == 0 {
-		return ZoneDeclarationProposal{}, ErrZoneNotFound
+	zone, err := inv.staticPrimary(id)
+	if err != nil {
+		return ZoneDeclarationProposal{}, err
 	}
+	return b.removePrimary(ctx, inv, zone)
+}
+
+func (i *Inventory) staticPrimary(id ZoneID) (Zone, error) {
+	matches := i.FindZones(id)
 	for _, zone := range matches {
 		if isStaticPrimary(zone) {
-			return b.removePrimary(ctx, inv, zone)
+			return zone, nil
 		}
 	}
-	return ZoneDeclarationProposal{}, ErrNotStaticPrimary
+	if len(matches) == 0 {
+		return Zone{}, ErrZoneNotFound
+	}
+	return Zone{}, ErrNotStaticPrimary
 }
 
 func (b *Instance) removePrimary(ctx context.Context, inv *Inventory, zone Zone) (ZoneDeclarationProposal, error) {

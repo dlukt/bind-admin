@@ -43,6 +43,8 @@ type MasterFileEdit struct {
 	Path   string
 	Before []byte
 	After  []byte
+
+	replacements []masterReplacement
 }
 
 type masterReplacement struct {
@@ -55,6 +57,12 @@ type masterReplacement struct {
 // within the write grants. The caller must still check revisions and run
 // BIND candidate validation before applying any proposed edits.
 func (b *Instance) ProposeRRsetEdits(ctx context.Context, m *MasterFile, changes ...RRsetChange) ([]MasterFileEdit, error) {
+	return b.proposeRRsetEdits(ctx, m, "", changes)
+}
+
+// newPath is set only for a new masterfile with write access already checked
+// by the declaration proposal. Its included files still require write grants.
+func (b *Instance) proposeRRsetEdits(ctx context.Context, m *MasterFile, newPath string, changes []RRsetChange) ([]MasterFileEdit, error) {
 	if m == nil {
 		return nil, ErrRRsetChange
 	}
@@ -102,16 +110,18 @@ func (b *Instance) ProposeRRsetEdits(ctx context.Context, m *MasterFile, changes
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		allowed, err := b.write.resolve("", path)
-		if err != nil {
-			return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: err}
-		}
-		if !allowed.info.Mode().IsRegular() || allowed.absolute() != path {
-			return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: errPathType}
+		if path != newPath {
+			allowed, err := b.write.resolve("", path)
+			if err != nil {
+				return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: err}
+			}
+			if !allowed.info.Mode().IsRegular() || allowed.absolute() != path {
+				return nil, &MasterFileError{Source: m.files[path].position(0, 0), Err: errPathType}
+			}
 		}
 		before := m.files[path].text
 		after := spliceMasterText(before, spans[path])
-		edits = append(edits, MasterFileEdit{Path: path, Before: []byte(before), After: []byte(after)})
+		edits = append(edits, MasterFileEdit{Path: path, Before: []byte(before), After: []byte(after), replacements: spans[path]})
 		candidateText[path] = after
 	}
 	if len(edits) > 0 {
@@ -341,7 +351,12 @@ func appendRecords(text string, additions []masterRecord) masterReplacement {
 }
 
 func spliceMasterText(text string, edits []masterReplacement) string {
-	slices.SortFunc(edits, func(a, b masterReplacement) int { return a.start - b.start })
+	slices.SortStableFunc(edits, func(a, b masterReplacement) int {
+		if a.start == b.start {
+			return a.end - b.end
+		}
+		return a.start - b.start
+	})
 	var out strings.Builder
 	pos := 0
 	for _, edit := range edits {

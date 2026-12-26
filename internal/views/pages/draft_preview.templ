@@ -1,0 +1,82 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+const DraftPreviewID = "bind-draft-preview"
+
+templ DraftPreview(page layouts.ApplicationPage, preview bind.DraftPreview, problem BindProblem) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		@DraftPreviewResult(page.Locale, preview, problem)
+	}
+}
+
+templ DraftPreviewResult(locale localize.Locale, preview bind.DraftPreview, problem BindProblem) {
+	<div id={ DraftPreviewID } class="bind-stack bind-draft" aria-live="polite">
+		if problem.Message != "" {
+			@bindIssue(locale, problem)
+		} else if len(preview.Files) == 0 {
+			<p class="application-empty" role="status">{ locale.Text("BindDraftNoChanges") }</p>
+		} else {
+			<section class="bind-panel" aria-labelledby="draft-actions-title">
+				<h2 id="draft-actions-title">{ locale.Text("BindDraftActions") }</h2>
+				<ul>
+					if preview.Reconfigure {
+						<li><code>rndc reconfig</code></li>
+					}
+					for _, zone := range preview.Reload {
+						<li><code>rndc reload</code> · <code>{ zone.Name } · { zone.View } · { zone.Class }</code></li>
+					}
+				</ul>
+			</section>
+			<section class="bind-panel" aria-labelledby="draft-views-title">
+				<h2 id="draft-views-title">{ locale.Text("BindDraftViews") }</h2>
+				<ul>
+					for _, view := range preview.Views {
+						<li><code>{ view.Name } · { view.Class }</code></li>
+					}
+				</ul>
+			</section>
+			<section class="bind-panel" aria-labelledby="draft-zones-title">
+				<h2 id="draft-zones-title">{ locale.Text("BindDraftZones") }</h2>
+				<ul>
+					for _, zone := range preview.Zones {
+						<li>
+							<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
+							if zone.Declaration != "" {
+								<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
+							}
+							if zone.SerialRelevant {
+								<span class="bind-note">
+									if zone.ActiveSerial != nil {
+										{ locale.Text("BindLoadedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ActiveSerial), 10) }</code>
+									} else {
+										{ locale.Text("BindDraftSerialUnavailable") }
+									}
+								</span>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+			<section class="bind-panel" aria-labelledby="draft-files-title">
+				<h2 id="draft-files-title">{ locale.Text("BindDraftDiff") }</h2>
+				for _, file := range preview.Files {
+					<h3><code>{ file.Path }</code></h3>
+					if file.Text != "" {
+						<pre class="bind-draft-diff" tabindex="0" aria-label={ file.Path }><code>{ file.Text }</code></pre>
+					}
+					if file.Truncated {
+						<p class="bind-note">{ locale.Text("BindDraftDiffTruncated") }</p>
+					}
+				}
+			</section>
+		}
+	</div>
+}
