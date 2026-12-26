@@ -3,6 +3,7 @@ package bind
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"unicode"
@@ -139,7 +140,7 @@ func (b *Instance) Inventory(ctx context.Context) (*Inventory, error) {
 func (i *Inventory) collect(ctx context.Context, statements []configStatement) error {
 	var views, topZones []configStatement
 	for _, stmt := range statements {
-		switch stmt.node.Keyword {
+		switch stmt.keyword {
 		case "options":
 			if i.GlobalOptions != nil {
 				return stmt.problem(syntaxError("options block is declared more than once"))
@@ -192,7 +193,7 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if stmt.node.Keyword != "zone" {
+		if stmt.keyword != "zone" {
 			continue
 		}
 		zone, err := parseZone(stmt, view, i.GlobalOptions, i.WorkingDirectory)
@@ -207,10 +208,42 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 				return stmt.problem(duplicateDeclaration("zone", previous.Source))
 			}
 		}
+
+		if zone.InView != nil {
+			if err := i.setSharedOptions(&zone); err != nil {
+				return err
+			}
+		}
 		i.zones[zone.ID] = append(i.zones[zone.ID], len(i.Zones))
 		i.Zones = append(i.Zones, zone)
 	}
 	return nil
+}
+
+func (i *Inventory) setSharedOptions(zone *Zone) error {
+	local := zone.EffectiveOptions
+	for _, index := range i.zones[*zone.InView] {
+		source := i.Zones[index]
+		if source.ID.View == zone.ID.View {
+			continue
+		}
+		switch source.Type {
+		case ZoneInView, namedzone.ZoneForward, namedzone.ZoneRedirect:
+			continue
+		}
+		options := maps.Clone(source.EffectiveOptions)
+		options["in-view"] = local["in-view"]
+		for _, name := range []string{"forward", "forwarders"} {
+			// Forwarding is local to the referencing view.
+			delete(options, name)
+			if values := local[name]; len(values) > 0 {
+				options[name] = values
+			}
+		}
+		zone.EffectiveOptions = options
+		return nil
+	}
+	return local["in-view"][0].statement.problem(syntaxError("referenced zone must be declared in an earlier view"))
 }
 
 func duplicateDeclaration(kind string, previous Source) error {

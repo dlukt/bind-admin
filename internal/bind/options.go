@@ -31,9 +31,9 @@ func (o Option) Arguments() string {
 func collectOptions(statements []configStatement) OptionSet {
 	options := make(OptionSet)
 	for _, stmt := range statements {
-		name := stmt.node.Keyword
+		name := stmt.keyword
 		switch name {
-		case "zone":
+		case "", "zone":
 			continue
 		case "masters":
 			name = "primaries"

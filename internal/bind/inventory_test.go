@@ -52,7 +52,15 @@ view Public {
 	const source = "# Keep this comment.\r\n  zone /* label */ \"\\069XAMPLE.test\" {\r\n" +
 		"    future-zone { value \"unknown;{}\"; };\r\n" +
 		"    include \"primary-options.conf\";\r\n  };\r\n"
-	writeFile(t, internal, source)
+	const sharedSource = `zone "linked.test" {
+	type primary;
+	file "zones/link.db";
+	allow-transfer { none; };
+	forward only;
+	forwarders { 192.0.2.3; };
+};
+`
+	writeFile(t, internal, source+sharedSource)
 	primary := filepath.Join(runtime, "primary-options.conf")
 	writeFile(t, primary, `
 type /* keep this too */ MASTER;
@@ -66,11 +74,13 @@ zone example.test CLASS1 {
 	masters { 192.0.2.1; };
 	file "zones/public.db";
 };
-zone linked.test { in-view Internal; };
+zone linked.test {
+	in-view Internal;
+	forwarders { 198.51.100.10; };
+};
 `)
 	common := filepath.Join(runtime, "common.conf")
 	writeFile(t, common, `zone "common.test" { type primary; file "zones/common.db"; };`)
-	writeFile(t, internal, source+`zone "linked.test" { type primary; file "zones/link.db"; };`)
 
 	inv, err := openInstance(t, cfg).Inventory(t.Context())
 	if err != nil {
@@ -125,6 +135,13 @@ zone linked.test { in-view Internal; };
 	if shared.Type != ZoneInView || shared.InView == nil || *shared.InView != (ZoneID{View: "Internal", Class: "IN", Name: "linked.test."}) {
 		t.Errorf("shared zone = %q, %+v", shared.Type, shared.InView)
 	}
+	assertOption(t, shared.EffectiveOptions, "allow-transfer", internal, "{ none; }")
+	assertOption(t, shared.EffectiveOptions, "file", internal, `"zones/link.db"`)
+	assertOption(t, shared.EffectiveOptions, "forwarders", public, "{ 198.51.100.10; }")
+	if len(shared.EffectiveOptions["forward"]) != 0 {
+		t.Errorf("shared zone inherited the source view's forwarding rule")
+	}
+
 	for _, view := range inv.Views {
 		requireZone(t, inv, ZoneID{View: view.Name, Class: view.Class, Name: "common.test."})
 	}
@@ -139,7 +156,7 @@ zone linked.test { in-view Internal; };
 	}
 	assertOption(t, private.EffectiveOptions, "future-zone", internal, `{ value "unknown;{}"; }`)
 	tree, ok := inv.Syntax(internal)
-	want := source + `zone "linked.test" { type primary; file "zones/link.db"; };`
+	want := source + sharedSource
 	if !ok || !bytes.Equal(tree.Bytes(), []byte(want)) {
 		t.Fatalf("inventory did not preserve the source bytes")
 	}
@@ -229,6 +246,34 @@ view "Site" IN {
 	}
 }
 
+func TestInventoryInlineComments(t *testing.T) {
+	cfg := testConfig(t)
+	writeFile(t, cfg.MainConfig, `
+options {
+	recursion yes// }
+	;
+	directory "." /* } */;
+};
+zone "example.test" {
+	type// }
+	primary;
+	file "db";
+};
+`)
+	instance := openInstance(t, cfg)
+	if _, err := instance.WorkingDirectory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := instance.Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone := requireZone(t, inv, ZoneID{View: DefaultView, Class: "IN", Name: "example.test."})
+	if zone.Type != namedzone.ZonePrimary {
+		t.Errorf("zone type = %q", zone.Type)
+	}
+}
+
 func TestInventoryDiagnostics(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -248,6 +293,7 @@ func TestInventoryDiagnostics(t *testing.T) {
 		{"stray closing brace", "   };", 1, 4, "", errConfigSyntax},
 		{"invalid file", "zone test {\n    type primary;\n    file sensitive-value;\n};", 3, 5, "file", errConfigSyntax},
 		{"duplicate zone", "zone Example.test { type primary; };\n   zone \"\\069xample.test.\" { type secondary; };", 2, 4, "zone", errConfigSyntax},
+		{"missing in-view source", "view Test {\n    zone example.test { in-view Earlier; };\n};", 2, 25, "in-view", errConfigSyntax},
 		{"class mismatch", "view Test CH {\n    zone example.test IN { type primary; };\n};", 2, 5, "zone", errConfigSyntax},
 	}
 	for _, tc := range cases {

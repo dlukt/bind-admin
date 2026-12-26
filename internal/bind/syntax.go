@@ -143,7 +143,12 @@ func nextConfigToken(text string) (configToken, string, error) {
 		return token, "", syntaxError("unclosed quoted string")
 	default:
 		token.kind = 'w'
-		for size < len(head) && !strings.ContainsRune(" \t\r\n\f{};\"#", rune(head[size])) {
+		for size < len(head) {
+			tail := head[size:]
+			if strings.ContainsRune(" \t\r\n\f{};\"#", rune(tail[0])) ||
+				strings.HasPrefix(tail, "//") || strings.HasPrefix(tail, "/*") {
+				break
+			}
 			size++
 		}
 	}

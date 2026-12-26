@@ -72,12 +72,12 @@ func TestIsolatedBind(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(listed.stdout), "\n")
-	if len(lines) != 2 || len(inv.Zones) != len(lines) || len(inv.Views) != 2 {
+	if len(lines) != 3 || len(inv.Zones) != len(lines) || len(inv.Views) != 3 {
 		t.Fatalf("inventory has %d zones in %d views, named-checkconf lists %q", len(inv.Zones), len(inv.Views), listed.stdout)
 	}
 	for _, line := range lines {
 		fields := strings.Fields(line)
-		if len(fields) != 4 {
+		if len(fields) < 4 || len(fields) > 5 {
 			t.Fatalf("unexpected named-checkconf zone declaration %q", line)
 		}
 		id, err := NewZoneID(fields[2], fields[1], fields[0])
@@ -85,11 +85,22 @@ func TestIsolatedBind(t *testing.T) {
 			t.Fatal(err)
 		}
 		zone := requireZone(t, inv, id)
-		if string(zone.Type) != fields[3] || zone.MasterFile == nil ||
-			zone.MasterFile.Path != filepath.Join(zoneDir, id.View+".db") {
-			t.Fatalf("zone %v has type %q and source %+v", id, zone.Type, zone.MasterFile)
+		if string(zone.Type) != fields[3] {
+			t.Fatalf("zone %v has type %q, named-checkconf reports %q", id, zone.Type, fields[3])
 		}
 		assertOption(t, zone.EffectiveOptions, "notify", filepath.Join(workDir, "conf", "options.conf"), "no")
+		if zone.Type == ZoneInView {
+			want := ZoneID{View: "internal", Class: id.Class, Name: id.Name}
+			if len(fields) != 5 || zone.InView == nil || *zone.InView != want || zone.InView.View != fields[4] {
+				t.Fatalf("zone %v references %+v, named-checkconf lists %q", id, zone.InView, line)
+			}
+			assertOption(t, zone.EffectiveOptions, "allow-transfer", filepath.Join(workDir, "conf", "internal-zones.conf"), "{ none; }")
+			continue
+		}
+		if zone.MasterFile == nil ||
+			zone.MasterFile.Path != filepath.Join(zoneDir, id.View+".db") {
+			t.Fatalf("zone %v has source %+v", id, zone.MasterFile)
+		}
 	}
 
 	// Verify actual directory permissions and a failed control connection

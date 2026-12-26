@@ -52,6 +52,7 @@ check_answer() {
 probe() {
     timeout 2 rndc -c rndc.conf status &&
         check_answer 127.0.0.2 192.0.2.10 &&
+        check_answer 127.0.0.3 192.0.2.10 &&
         check_answer 127.0.0.1 198.51.100.10
 }
 
