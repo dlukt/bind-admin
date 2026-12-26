@@ -45,6 +45,7 @@ func testProductionAdministration(t *testing.T, base string, db *sql.DB, transpo
 	const inviteePassword = "invitee-test-password"
 
 	guest.expect(http.MethodGet, adminPage, nil, http.StatusSeeOther, "/login")
+	guest.expect(http.MethodGet, "/journal", nil, http.StatusSeeOther, "/login")
 	admin.signIn(testAdministratorEmail, testAdministratorPassword)
 	_, page := admin.expect(http.MethodGet, adminPage, nil, http.StatusOK, "")
 	adminID := userID(t, page, "admin")
@@ -70,6 +71,18 @@ func testProductionAdministration(t *testing.T, base string, db *sql.DB, transpo
 		t.Fatal("creation message missing after redirect")
 	}
 	readerID := userID(t, page, "reader")
+	successSearch := url.Values{
+		"actor": {adminID}, "target": {readerID}, "action": {"account.create"}, "result": {"succeeded"},
+	}
+	_, created := admin.expect(http.MethodGet, "/journal?"+successSearch.Encode(), nil, http.StatusOK, "")
+	if !strings.Contains(created, `<h1>Änderungsverlauf</h1>`) || !strings.Contains(created, `data-journal-result="succeeded">Erfolgreich`) ||
+		!strings.Contains(created, `<code class="journal-object-id">`+readerID+`</code>`) {
+		t.Fatal("journal search did not return the successful account creation")
+	}
+	_, failure := admin.expect(http.MethodGet, "/journal?action=account.create&result=invalid_input", nil, http.StatusOK, "")
+	if !strings.Contains(failure, `data-journal-result="invalid_input">Ungültige Eingabe`) || strings.Contains(failure, readerPassword) {
+		t.Fatal("journal search missed the failed creation or returned the password")
+	}
 
 	reader := anotherBrowser()
 	reader.signIn(readerEmail, readerPassword)
@@ -161,9 +174,31 @@ func testProductionAdministration(t *testing.T, base string, db *sql.DB, transpo
 	admin.expect(http.MethodPost, rolePath, url.Values{"csrf": {csrf}, "role": {"admin"}}, http.StatusSeeOther, adminPage)
 	reader.expect(http.MethodGet, adminPage, nil, http.StatusOK, "")
 	secondReader.expect(http.MethodGet, adminPage, nil, http.StatusOK, "")
+	_, promoted := reader.expect(http.MethodGet, "/journal?"+successSearch.Encode(), nil, http.StatusOK, "")
+	if !strings.Contains(promoted, `data-journal-result="succeeded">Succeeded`) {
+		t.Fatal("newly promoted administrator could not see the historical account creation")
+	}
 	admin.expect(http.MethodPost, rolePath, url.Values{"csrf": {csrf}, "role": {"user"}}, http.StatusSeeOther, adminPage)
 	reader.expect(http.MethodGet, adminPage, nil, http.StatusForbidden, "")
 	secondReader.expect(http.MethodGet, adminPage, nil, http.StatusForbidden, "")
+	_, demoted := reader.expect(http.MethodGet, "/journal?"+successSearch.Encode(), nil, http.StatusOK, "")
+	if !strings.Contains(demoted, `id="journal-empty"`) || strings.Contains(demoted, `id="journal-entries"`) {
+		t.Fatal("a demoted account could still see a private historical entry")
+	}
+	_, invitations := admin.expect(http.MethodGet, "/journal?target=Benutzerkonto&result=succeeded", nil, http.StatusOK, "")
+	if !strings.Contains(invitations, "Einladung erneuern</td>") {
+		t.Fatal("journal omitted the renewal events from the localized target search")
+	}
+	for _, secret := range []string{oldCode, replacement, code, inviteePassword, readerPassword, acceptCSRF} {
+		if strings.Contains(invitations, secret) {
+			t.Fatal("journal page disclosed a credential")
+		}
+	}
+	_, tableRows, _ := strings.Cut(invitations, "<tbody>")
+	tableRows, _, _ = strings.Cut(tableRows, "</tbody>")
+	if strings.Contains(tableRows, csrf) {
+		t.Fatal("the viewer's form token was rendered as historical data")
+	}
 
 	admin.expect(http.MethodPost, createPath+"/"+readerID+"/sessions/revoke",
 		url.Values{"csrf": {csrf}}, http.StatusSeeOther, adminPage)

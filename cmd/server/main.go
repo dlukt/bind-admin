@@ -62,7 +62,7 @@ func run(getenv func(string) string, ready io.Writer) error {
 	defer history.Close()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	handler, err := apphttp.NewHandler(cfg, store, history.Recorder(logger))
+	handler, err := apphttp.NewHandler(cfg, store, history.Recorder(logger), history.Search)
 	if err != nil {
 		return err
 	}

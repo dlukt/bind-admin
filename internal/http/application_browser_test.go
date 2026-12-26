@@ -3,11 +3,14 @@ package http
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/dlukt/bind-admin/internal/journal"
 )
 
 func TestApplicationLayoutBrowser(t *testing.T) {
@@ -16,7 +19,9 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 		t.Skip("no Chromium found; set CHROME to verify the application layout")
 	}
 	server := httptest.NewUnstartedServer(nil)
-	app, err := NewHandler(Config{BaseURL: "http://" + server.Listener.Addr().String()}, openTestAccounts(t), discardEvents)
+	history := openTestJournal(t)
+	app, err := NewHandler(Config{BaseURL: "http://" + server.Listener.Addr().String()}, openTestAccounts(t),
+		history.Recorder(slog.New(slog.DiscardHandler)), history.Search)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +320,20 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	key("Enter", 13)
 	wait(`document.querySelector("[role=status]")?.textContent === "User account created."
 		&& Array.from(document.querySelectorAll(".administration-user h3")).some(h => h.textContent === "browser-reader")`)
+	eval(`document.querySelector('.administration-heading a[href="/journal"]').focus()`)
+	key("Enter", 13)
+	wait(`location.pathname === "/journal" && document.querySelector("h1")?.textContent === "Change history"
+		&& document.querySelectorAll("#journal-entries tbody tr").length > 1
+		&& document.documentElement.scrollWidth <= window.innerWidth`)
+	eval(fmt.Sprintf(`document.getElementById("journal-action").value = %q`, journal.CreateAccount))
+	focus("journal-target")
+	key("Enter", 13)
+	wait(`new URLSearchParams(location.search).get("action") === "account.create"
+		&& document.querySelectorAll("#journal-entries tbody tr").length === 1
+		&& document.querySelector("#journal-entries tbody").textContent.includes("Succeeded")`)
+	assertCSP()
+	call("Page.navigate", map[string]any{"url": server.URL + "/administration"})
+	wait(`location.pathname === "/administration" && document.getElementById("invite-user-email") !== null`)
 	eval(`
 		document.getElementById("invite-user-email").value = "invitee.browser@example.com";
 		document.getElementById("invite-user-username").value = "browser-invitee";

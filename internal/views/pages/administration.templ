@@ -13,7 +13,10 @@ import (
 
 templ Administration(page layouts.ApplicationPage, users []accounts.ManagedUser, actor core.ID, form UserForm) {
 	@layouts.Application(page) {
-		<h1>{ page.Title() }</h1>
+		<header class="administration-heading">
+			<h1>{ page.Title() }</h1>
+			<a class="journal-link" href={ templ.SafeURL(layouts.JournalPath) }>{ page.Locale.Text("Journal") }</a>
+		</header>
 		<div class="application-section-grid">
 			@provisionForm(page, form.forForm(false), "create-user", "/administration/users", "CreateAccount", false)
 			@provisionForm(page, form.forForm(true), "invite-user", "/administration/invitations", "InviteAccount", true)

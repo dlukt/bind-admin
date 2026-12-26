@@ -156,7 +156,7 @@ func TestLoginLogoutAndConfidentialJournalFields(t *testing.T) {
 	store := openTestAccounts(t)
 	var journalOutput bytes.Buffer
 	record := journal.NewRecorder(slog.New(slog.NewJSONHandler(&journalOutput, nil)))
-	h, err := NewHandler(Config{BaseURL: "http://127.0.0.1:8080"}, store, record)
+	h, err := NewHandler(Config{BaseURL: "http://127.0.0.1:8080"}, store, record, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestSectionRolesAndObjectGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{BaseURL: "http://127.0.0.1:8080", ReadGrants: grants}
-	h, err := NewHandler(cfg, sampleSessions, discardEvents)
+	h, err := NewHandler(cfg, sampleSessions, discardEvents, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestOperationCSRFForFormsAndDatastar(t *testing.T) {
 func TestHTTPSProxyTrust(t *testing.T) {
 	h, err := NewHandler(Config{
 		BaseURL: "https://admin.example.com", TrustedProxy: netip.MustParseAddr("192.0.2.3"),
-	}, sampleSessions, discardEvents)
+	}, sampleSessions, discardEvents, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestAccountBackendFailureRedaction(t *testing.T) {
 	const confidential = "postgres://operator:private-connection-value@host/accounts"
 	var output bytes.Buffer
 	record := journal.NewRecorder(slog.New(slog.NewJSONHandler(&output, nil)))
-	h, err := NewHandler(Config{BaseURL: "http://127.0.0.1:8080"}, failingLoginStore{err: errors.New(confidential)}, record)
+	h, err := NewHandler(Config{BaseURL: "http://127.0.0.1:8080"}, failingLoginStore{err: errors.New(confidential)}, record, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
