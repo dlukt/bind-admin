@@ -1,19 +1,15 @@
-# templ + Datastar starter
+# BIND Admin
 
-A blank-slate Go starter with server-rendered templ views, locally served Datastar, and reusable shadcn-templ components. It starts with a single home page and a health endpoint. Go embeds the browser assets into one binary.
+A web UI project for managing BIND 9. The initial Go scaffold serves a home page and a health endpoint, with templ views, Datastar, and local shadcn-templ components. Go embeds the browser assets in the server binary. [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
 ## Quick start
 
-Install Go 1.26 or newer and Make. With Go's default toolchain selection, Go fetches the Go 1.27.4 toolchain pinned in `go.mod` when needed. The templ, shadcn-templ, and Air CLIs are pinned Go tools.
-
-For a new project created from this template:
+Install Go 1.27 or newer and Make. With automatic toolchain selection, Go fetches the pinned Go 1.27.5 toolchain when needed. The templ, shadcn-templ, and Air CLIs are pinned in `go.mod`.
 
 ```sh
-make init
+make test
 make dev
 ```
-
-To try the starter without changing its module path, run `make test` and `make dev` instead.
 
 Open [the home page](http://127.0.0.1:8080/) or check `/healthz` for `ok`.
 
@@ -29,29 +25,6 @@ make build
 ADDR=:8080 BASE_URL=https://example.com ./bin/server
 ```
 
-## Configure a new project
-
-Create a repository with GitHub’s **Use this template** button or clone this repository into a new project. From the root of a fresh Git checkout, initialize it with Make, Bash, Git and Go installed:
-
-```sh
-make init
-make dev
-```
-
-Enter your new Go module path when prompted, or pass it directly:
-
-```sh
-make init MODULE=your-org/your-project
-# or use a full module path, including a different Git host:
-make init MODULE=git.example.com/your-org/your-project
-```
-
-The GitHub shorthand expands to `github.com/your-org/your-project`. The initializer replaces the original module path throughout tracked text files, including `go.mod`, Go and templ imports, generated Go files, and `components.json`. It ignores binary and untracked files and the initializer script itself.
-
-The Make target then regenerates templ output, reconciles Go dependencies, runs the Go tests and production HTTP smoke test, and prints a Git diff summary. No Git remotes are changed and nothing is committed. If a build or test fails after the module path has been replaced, fix the error and rerun `make init` with the same module path to resume. A different module path is rejected after initialization.
-
-Set `homeTitle` in `internal/views/pages/home.templ` to your project name. Update the page content there and the document language in `internal/views/layouts/base.templ` as needed. Set `ADDR` and `BASE_URL` for your environment. Review your changes with `git diff` before committing.
-
 ## Project layout
 
 | Path | Purpose |
@@ -64,9 +37,9 @@ Set `homeTitle` in `internal/views/pages/home.templ` to your project name. Updat
 | `assets` | Embedded CSS, browser scripts, and optional Datastar extensions |
 | `tests/e2e` | Production binary smoke test |
 
-The base layout loads the local Datastar v1.0.4 core and the shadcn-templ behavior bundle. Datastar uses the document nonce under the server’s Content Security Policy. The [Datastar extension reference](docs/extensions.md) explains how to load individual modules when a page needs them. For Datastar responses, use the pinned Go SDK or the helpers under `internal/datastar`. Review the server’s write timeout when adding long-lived SSE endpoints.
+The base layout loads the local Datastar v1.0.5 client and the shadcn-templ behavior bundle. Datastar uses the document nonce under the server’s Content Security Policy. For Datastar responses, use the pinned Go SDK or the helpers under `internal/datastar`. Review the server’s write timeout when adding long-lived SSE endpoints. [Datastar extension reference](docs/extensions.md)
 
-The semantic tokens in `assets/css/tokens.css` provide system light and dark themes and reduced-motion values. The Tailwind entry is `assets/css/tailwind.css`, and the compiled stylesheet is committed at `assets/css/ui.css`. Install the standalone Tailwind CSS v4.3.4 CLI as `tailwindcss` on your `PATH` to rebuild it with `make css` after changing utility classes. Use `go tool shadcn-templ` for component tooling. Node.js is unnecessary for the included build and runtime.
+The semantic tokens in `assets/css/tokens.css` provide system light and dark themes and reduced-motion values. The Tailwind entry is `assets/css/tailwind.css`, and the compiled stylesheet is committed at `assets/css/ui.css`. Install the standalone Tailwind CSS v4.3.5 CLI as `tailwindcss` on your `PATH` to rebuild it with `make css` after changing utility classes. Use `go tool shadcn-templ` for component tooling.
 
 ## Add UI components
 
@@ -105,7 +78,6 @@ The CLI refreshes the component behavior bundle when adding components with Java
 
 | Command | Purpose |
 | --- | --- |
-| `make init [MODULE=your-org/your-project]` | Initialize the module path, regenerate, tidy, test, smoke-test, and summarize changes |
 | `make dev` | Generate templ and run the local server |
 | `make dev-watch` | Regenerate and restart with the optional Air watcher |
 | `make test` | Generate templ and run the Go tests |

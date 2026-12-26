@@ -1,6 +1,6 @@
 # Optional Datastar extensions
 
-Extensions register through Datastar v1.0.4's exported plugin API. Each is
+Extensions register through Datastar v1.0.5's exported plugin API. Each is
 served locally. Load the module on the page that uses it by adding a module
 script inside the templ layout or page. For example, to enable URL state:
 
@@ -125,7 +125,7 @@ beyond that one event path:
 <section data-signals="{draft: '', settledDraft: ''}">
   <label for="preview-draft">Preview text</label>
   <input id="preview-draft" data-bind:draft
-    data-on:input__debounce.300ms="el.isConnected && ($settledDraft = $draft)">
+    data-on:input__debounce.300ms="$settledDraft = $draft">
   <output data-text="$settledDraft"></output>
 </section>
 ```
@@ -142,19 +142,15 @@ beyond that one event path:
   input separately. Render text with `data-text`, not HTML injection.
 - The handler only writes the output. Programmatic changes to the source
   do not emit input events. Do not have output consumers write the source.
-- The `el.isConnected` guard suppresses a pending write after owner removal
-  or replacement. Core v1.0.4 removes listeners but **does not cancel pending
-  debounce timers on cleanup**. Keep the handler stable: in-place handler
-  morphs or removing/re-adding the same node need explicit application timer
-  disposal, beyond this recipe's guard.
+- Core v1.0.5 invalidates pending `data-on` callbacks when the owner is
+  removed or a morph replaces its handler.
 
 For a debounced fetch or other action, use Core's event modifier directly;
 there is no need for an intermediate signal. Keep server-owned filters in
 ordinary GET forms / `data-dsx-navigate` rather than mirroring SSR state.
 
-Do not assume `data-on-signal-patch__debounce` plus a filter is a general
-derived-signal solution in this pin: timing precedes filtering, so unrelated
-patches can suppress a pending source update.
+With `data-on-signal-patch__debounce`, Datastar v1.0.5 applies the filter
+before scheduling the callback. Only matching patches reset its timer.
 
 ## `data-dsx-clipboard` — copy explicit public text
 
@@ -332,7 +328,7 @@ across interactions like a dashboard timeline and a dismissible preview pane.
 
 ## Scoped keyboard shortcuts — use native controls and Core
 
-Core v1.0.4 supports `data-on:keydown`, `data-on:keydown__window` and
+Datastar supports `data-on:keydown`, `data-on:keydown__window` and
 `data-on:keydown__document`. Use native controls for their standard keyboard
 behavior and a local Core expression for a one-off interaction.
 
@@ -591,7 +587,7 @@ the URL, history or storage.
 ## `data-dsx-persist` — explicit local/session storage
 
 Source: `assets/js/extensions/persist.js`. This extension registers with the
-existing local Datastar v1.0.4 bundle. It is inert unless an element uses
+local Datastar bundle. It is inert unless an element uses
 `data-dsx-persist`. It needs no Node runtime, external JavaScript framework,
 or build step.
 
@@ -744,9 +740,8 @@ responses from different URLs, failure handling and CSP compatibility.
 ## `data-dsx-media` — reactive CSS media query signals
 
 Source: `assets/js/extensions/media.js`. The module independently registers a
-Datastar Core v1.0.4 attribute and has no dependencies other than the already
-self-hosted Datastar bundle. With no `data-dsx-media` attribute it is inert;
-the optional module script can be removed entirely.
+Datastar attribute using the local client bundle. Add `data-dsx-media` to
+activate it on an element.
 
 Use semicolon-separated `booleanSignal=media query` bindings:
 
@@ -795,8 +790,8 @@ nonce compatibility.
 
 ## `data-dsx-intersect` — reactive viewport visibility
 
-Source: `assets/js/extensions/intersect.js`. Datastar Core v1.0.4 **already
-provides** `data-on-intersect`, with `__once` and percentage thresholds,
+Source: `assets/js/extensions/intersect.js`. Datastar provides
+`data-on-intersect`, with `__once` and percentage thresholds,
 for running actions such as lazy loading or an SSE pagination request.
 This optional extension does **not** duplicate the action runner or introduce
 another fetch implementation. It adds the missing complementary capability:

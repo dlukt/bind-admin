@@ -43,9 +43,10 @@ test-e2e: build
 
 # Rebuild Tailwind utilities into the served stylesheet.
 # Not part of make test. The committed assets/css/ui.css is what the binary embeds.
-# Pin: Tailwind CSS v4.3.4 standalone CLI.
-# linux-arm64 sha256 f6d7baae1d350ed3a2defe98d0b5cc58e37400c0173b2e38d42f690ccc4bbfe1
-# https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.4/tailwindcss-linux-arm64
+# Pin: Tailwind CSS v4.3.5 standalone CLI.
+# linux-arm64 sha256 ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad
+# linux-x64 sha256 e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
+# https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5
 css:
 	tailwindcss -i assets/css/tailwind.css -o assets/css/ui.css --minify
 
@@ -54,7 +55,7 @@ component:
 ifeq ($(strip $(NAME)),)
 	@echo 'Usage: make component NAME="card table pagination"' >&2; exit 1
 else
-	@command -v tailwindcss >/dev/null 2>&1 || { echo 'Install the standalone Tailwind CSS v4.3.4 CLI first.' >&2; exit 1; }
+	@command -v tailwindcss >/dev/null 2>&1 || { echo 'Install the standalone Tailwind CSS v4.3.5 CLI first.' >&2; exit 1; }
 	go tool shadcn-templ add $(NAME)
 	$(MAKE) generate
 	$(MAKE) css

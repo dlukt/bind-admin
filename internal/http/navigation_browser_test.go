@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,7 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/dlukt/templ-datastar-starter/internal/datastar"
+	"github.com/dlukt/bind-admin/internal/datastar"
 )
 
 func TestDatastarServerNavigationBrowser(t *testing.T) {
@@ -31,7 +32,8 @@ func TestDatastarServerNavigationBrowser(t *testing.T) {
 	var transportDrops atomic.Int32
 	app := mustHandler(t, "http://127.0.0.1:8080")
 	fixture := withSecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := serveNavigationFixture(w, r); err != nil {
+		// The browser cancels superseded requests, including during SSE writes.
+		if err := serveNavigationFixture(w, r); err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("serve navigation fixture: %v", err)
 		}
 	}))
@@ -57,13 +59,9 @@ func TestDatastarServerNavigationBrowser(t *testing.T) {
 				return
 			case "transport-drop":
 				transportDrops.Add(1)
-				// Start a valid SSE response, then break the transport
-				// before emitting any Datastar patch. Chromium itself
-				// transparently resends idempotent GETs if a connection
-				// closes before response headers; counting those socket
-				// attempts does NOT test Datastar's retryMaxCount.
-				// After headers and one SSE comment, a truncated chunked
-				// stream instead exercises Datastar's retry handling.
+				// Chromium can replay a GET when the connection closes
+				// before response headers. Truncate the stream after
+				// headers and one comment to exercise Datastar retries.
 				w.Header().Set("Content-Type", "text/event-stream")
 				w.Header().Set("Cache-Control", "no-cache")
 				w.WriteHeader(http.StatusOK)

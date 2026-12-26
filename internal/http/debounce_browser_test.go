@@ -181,17 +181,17 @@ func TestDatastarDebounceBrowser(t *testing.T) {
 			await pause(360);
 			assert(getPath("dbsettled") === finalText, "programmatic signal writes do not emit input");
 
-			// Compare the documented guard with unguarded Core cleanup.
+			// Removing either owner invalidates its queued callback.
 			const guarded = input("db-string", "removed");
 			const raw = input("db-raw", "queued");
 			guarded.remove();
 			raw.remove();
 			await pause(420);
 			assert(getPath("dbsettled") === finalText, "detached owner guard must suppress stale writes");
-			assert(getPath("dbraw") === 1, "v1.0.4 cleanup leaves an already scheduled callback alive");
+			assert(getPath("dbraw") === 0, "removed owner must invalidate a scheduled callback");
 			raw.dispatchEvent(new Event("input"));
 			await pause(360);
-			assert(getPath("dbraw") === 1, "removed owner's listener must be disposed");
+			assert(getPath("dbraw") === 0, "removed owner's listener must be disposed");
 
 			// A real server patch morphs the same node and replaces its handler.
 			const morphed = input("db-morph", "queued");
@@ -199,18 +199,17 @@ func TestDatastarDebounceBrowser(t *testing.T) {
 			await until(() => document.getElementById("db-morph").getAttribute("data-on:input__debounce.300ms") === "$dbnew++");
 			assert(document.getElementById("db-morph") === morphed, "test requires an in-place morph");
 			await pause(420);
-			assert(getPath("dbold") === 1 && getPath("dbnew") === 0, "in-place morph does not invalidate an old pending callback");
+			assert(getPath("dbold") === 0 && getPath("dbnew") === 0, "in-place morph must invalidate the old pending callback");
 			input("db-morph", "new handler");
 			await pause(420);
-			assert(getPath("dbold") === 1 && getPath("dbnew") === 1, "morph must replace listener without duplicates");
+			assert(getPath("dbold") === 0 && getPath("dbnew") === 1, "morph must replace listener without duplicates");
 
-			// Timing precedes filtering in Core 1.0.4. Unrelated patches can
-			// overwrite the pending source event, so this is not a general recipe.
-			mergePaths([["dbpatchsource", "suppressed"]]);
+			// Signal patch filtering runs before the debounce timer.
+			mergePaths([["dbpatchsource", "source with unrelated patch"]]);
 			await pause(40);
 			mergePaths([["dbunrelated", 1]]);
 			await pause(420);
-			assert(getPath("dbpatchout") === "", "later unrelated patch suppresses filtered debounce");
+			assert(getPath("dbpatchout") === "source with unrelated patch", "watched source patch must settle after an unrelated patch");
 			mergePaths([["dbpatchsource", "source only"]]);
 			await pause(420);
 			assert(getPath("dbpatchout") === "source only", "isolated source patch should settle");

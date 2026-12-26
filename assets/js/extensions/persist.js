@@ -1,4 +1,4 @@
-// Optional Datastar v1.0.4 extension for explicitly allowlisted UI signals.
+// Optional Datastar extension for explicitly allowlisted UI signals.
 // Never persist authentication, personal data or server-authoritative state.
 import { attribute, effect, getPath, mergePaths } from "../datastar.js";
 

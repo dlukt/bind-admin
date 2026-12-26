@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	apphttp "github.com/dlukt/templ-datastar-starter/internal/http"
+	apphttp "github.com/dlukt/bind-admin/internal/http"
 )
 
 func main() {

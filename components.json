@@ -15,7 +15,7 @@
     "path": "/assets/js"
   },
   "aliases": {
-    "components": "github.com/dlukt/templ-datastar-starter/components",
-    "utils": "github.com/dlukt/templ-datastar-starter/utils"
+    "components": "github.com/dlukt/bind-admin/components",
+    "utils": "github.com/dlukt/bind-admin/utils"
   }
 }

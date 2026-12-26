@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dlukt/templ-datastar-starter/internal/datastar"
+	"github.com/dlukt/bind-admin/internal/datastar"
 )
 
 func TestDatastarBundleIsServedByGo(t *testing.T) {
@@ -39,8 +39,8 @@ func TestDatastarBundleIsServedByGo(t *testing.T) {
 	if strings.Contains(text, "sourceMappingURL") || strings.Contains(text, "jsdelivr") || strings.Contains(text, "unpkg") {
 		t.Fatal("vendored bundle still points at a remote map or CDN")
 	}
-	if !strings.Contains(text, "// Datastar v1.0.4") || !strings.Contains(text, "datastar-patch-elements") || !strings.Contains(text, "Datastar-Request") {
-		t.Fatal("vendored bundle is not the pinned v1.0.4 core file")
+	if !strings.HasPrefix(text, "// Datastar "+datastar.ClientVersion+"\n") || !strings.Contains(text, "datastar-patch-elements") || !strings.Contains(text, "Datastar-Request") {
+		t.Fatalf("vendored bundle does not match Datastar %s", datastar.ClientVersion)
 	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -67,7 +67,7 @@ func TestPinnedClientDropsNon200Patches(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(body)
-	gate := strings.Index(text, `if(E!==200){if(g!=="never"`)
+	gate := strings.Index(text, `!==200){if(`)
 	if gate < 0 {
 		t.Fatal("pinned bundle no longer has the non-200 gate; re-check enhanced status codes")
 	}

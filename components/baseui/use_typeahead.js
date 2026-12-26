@@ -61,6 +61,8 @@
     }
 
     function onKeyDown(event) {
+      // Browser autofill can dispatch a keydown without a string key.
+      if (typeof event.key !== "string") return;
       const listContent = labels();
       // Space continues a typeahead session in progress.
       if (string.length > 0 && event.key === " ") {

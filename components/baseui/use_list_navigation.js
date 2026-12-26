@@ -366,6 +366,8 @@
       onOpenChange(true, "list-navigation", event);
     }
     on(reference, "keydown", (event) => {
+      // Browser autofill can dispatch a keydown without a string key.
+      if (typeof event.key !== "string") return;
       const currentOpen = isOpen();
       isPointerModality = false;
       const isArrowKey = event.key.startsWith("Arrow");

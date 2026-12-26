@@ -155,9 +155,6 @@ attribute({
               contentType: "form",
               requestCancellation: controller,
               retry: "never",
-              // Datastar v1.0.4 retries transport exceptions even with retry:'never'.
-              // A finite GET must fail immediately instead of replaying partial patches.
-              retryMaxCount: 0,
               openWhenHidden: true,
             },
           );

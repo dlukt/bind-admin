@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/dlukt/templ-datastar-starter/internal/datastar"
+	"github.com/dlukt/bind-admin/internal/datastar"
 )
 
 func TestDatastarResizeBrowser(t *testing.T) {

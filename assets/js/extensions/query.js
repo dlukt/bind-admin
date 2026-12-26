@@ -1,5 +1,5 @@
 // Optional Datastar extension: explicitly selected, client-only URL signals.
-// Uses the public Datastar v1.0.4 exports; no bundler or global app controller.
+// Uses the public exports of the local Datastar client.
 import { attribute, effect, getPath, mergePaths } from "../datastar.js";
 
 const segmentPattern = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
