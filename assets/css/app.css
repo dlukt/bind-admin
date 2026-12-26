@@ -852,6 +852,10 @@ html:has(#application-no-script) .application-script-control {
   white-space: pre-wrap;
 }
 
+.bind-draft > [hidden] {
+  display: none;
+}
+
 .bind-draft .bind-table caption {
   padding: 0.625rem 0.875rem;
   font-weight: 650;

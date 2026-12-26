@@ -110,7 +110,8 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 	})()`)
 	chrome.eval(`window.firstConfirmation = document.querySelector('input[name=draft]').value`)
 	chrome.fill(map[string]string{"#rrset-1-rdata": "192.0.2.88"})
-	chrome.wait(`document.querySelector('#draft-confirm-title')?.parentElement.hidden === true`)
+	chrome.wait(`document.querySelector('#draft-confirm-title')?.parentElement.hidden === true
+		&& getComputedStyle(document.querySelector('#draft-confirm-title').parentElement).display === 'none'`)
 	chrome.fill(map[string]string{"#rrset-1-rdata": "192.0.2.87"})
 	chrome.submit("preview")
 	chrome.wait(`(() => {
