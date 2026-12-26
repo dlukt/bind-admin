@@ -70,9 +70,10 @@ func typedConfig(block string, options OptionSet, names string) (*namedzone.Conf
 	var body []namedconf.Node
 	for name := range strings.FieldsSeq(names) {
 		for _, option := range options[name] {
-			node := *option.statement.node
-			node.Keyword = name
-			node.HeadRaw = optionArguments(option.statement, true)
+			node := &namedconf.Stmt{
+				Keyword: name,
+				HeadRaw: optionArguments(option.statement, true),
+			}
 			switch name {
 			case "type", "forward":
 				token, _, _ := nextConfigToken(node.HeadRaw)
@@ -88,7 +89,7 @@ func typedConfig(block string, options OptionSet, names string) (*namedzone.Conf
 					node.HeadRaw = token.value()
 				}
 			}
-			body = append(body, &node)
+			body = append(body, node)
 		}
 	}
 	root := namedconf.NewBlockStmt(block, body)
@@ -107,18 +108,18 @@ func writeOption(out *strings.Builder, stmt configStatement, head string, normal
 	} else {
 		out.WriteString(head)
 	}
-	if stmt.node.HasBlock {
+	if stmt.hasBlock() {
 		if isOpaqueBlock(stmt.keyword) {
-			out.WriteString(strings.TrimSuffix(stmt.node.RawText[len(stmt.node.HeadRaw):], ";"))
+			out.WriteString(stmt.opaque)
 			return
 		}
 		out.WriteString(" { ")
 		for _, child := range stmt.body {
-			writeOption(out, child, skipTrivia(child.node.HeadRaw), normalized)
+			writeOption(out, child, skipTrivia(child.head), normalized)
 			out.WriteString("; ")
 		}
 		out.WriteByte('}')
-		if trailing := skipTrivia(stmt.node.TrailingAfterR); trailing != "" {
+		if trailing := skipTrivia(stmt.trailing); trailing != "" {
 			out.WriteByte(' ')
 			out.WriteString(trailing)
 		}
@@ -145,14 +146,14 @@ func (o OptionSet) endpoints(name string) ([]namedzone.RemoteServerItem, string)
 		return nil, ""
 	}
 	stmt := values[len(values)-1].statement
-	if !stmt.node.HasBlock {
+	if !stmt.hasBlock() {
 		ref, _, _ := nextConfigToken(stmt.arguments())
 		return nil, ref.value()
 	}
 	defaults := endpointOptions(stmt.arguments())
 	var result []namedzone.RemoteServerItem
 	for _, child := range stmt.body {
-		address, rest, err := nextConfigToken(child.node.HeadRaw)
+		address, rest, err := nextConfigToken(child.head)
 		if err != nil || !address.isWord() {
 			continue
 		}

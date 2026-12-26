@@ -47,6 +47,7 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 			allowed[name] = true
 		}
 	}
+	readFile := func(path string) bool { return allowed[path] }
 	term, kind := strings.ToLower(data.Filter.Query), data.Filter.Kind
 	if allowed[inventory.MainConfig] {
 		data.MainConfig = inventory.MainConfig
@@ -61,7 +62,7 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 	if kind == "" || kind == "includes" {
 		for _, include := range inventory.Includes {
 			if allowed[include.Source.File] && allowed[include.Target] &&
-				bindMatch(term, include.Source.File, include.Target, include.Name, "include") {
+				include.Source.ArgumentsAllowed(readFile) && bindMatch(term, include.Source.File, include.Target, include.Name, "include") {
 				data.Includes = append(data.Includes, include)
 			}
 		}
@@ -72,12 +73,13 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 			if view.Implicit {
 				source = inventory.MainConfig
 			}
-			if !allowed[source] || !bindMatch(term, view.Name, view.Class, source) {
+			if !allowed[source] || !view.Source.ArgumentsAllowed(readFile) ||
+				!bindMatch(term, view.Name, view.Class, source) {
 				continue
 			}
 			entry := pages.ConfigurationView{Name: view.Name, Class: view.Class, Source: view.Source, Implicit: view.Implicit}
 			for _, option := range bind.ReadableOptions(view.EffectiveOptions) {
-				if option.Name == "recursion" && allowed[option.Source.File] {
+				if option.Name == "recursion" && allowed[option.Source.File] && option.Source.ArgumentsAllowed(readFile) {
 					entry.Recursion = option.Value
 				}
 			}
@@ -94,6 +96,9 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 			}
 		}
 		for _, directive := range directives {
+			if !directive.Source.ArgumentsAllowed(readFile) {
+				directive.Value = ""
+			}
 			if allowed[directive.Source.File] && bindMatch(term, directive.Name, directive.Value, directive.Source.File) {
 				data.Directives = append(data.Directives, directive)
 			}

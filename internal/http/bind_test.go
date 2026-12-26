@@ -192,6 +192,50 @@ func TestReadOnlyBINDPages(t *testing.T) {
 	assertBindResponse(t, bindTestGET(h, path+"private-public", "", true), 401, nil, []string{"datastar-patch", "2402"})
 }
 
+func TestReadOnlyBINDSplitSourceGrants(t *testing.T) {
+	fixture := openBindTestFixture(t)
+	h := bindTestHandler(t, fixture)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(fixture.dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("option value", func(t *testing.T) {
+		write("named.conf", `include "settings.conf"; no; };`)
+		write("settings.conf", "options { recursion")
+		const path = "/configuration?kind=directives"
+		assertBindResponse(t, bindTestGET(h, path, adminToken, false), 200,
+			[]string{"settings.conf:1:11", "<code>no</code>"}, nil)
+		assertBindResponse(t, bindTestGET(h, path, readerToken, false), 200,
+			[]string{"settings.conf:1:11", "<code>recursion</code>"}, []string{"<code>no</code>"})
+	})
+
+	t.Run("view name", func(t *testing.T) {
+		write("named.conf", `include "settings.conf"; "private-view" {};`)
+		write("settings.conf", "view")
+		const path = "/configuration?kind=views"
+		assertBindResponse(t, bindTestGET(h, path, adminToken, false), 200,
+			[]string{"settings.conf:1:1", "<code>private-view</code>"}, nil)
+		assertBindResponse(t, bindTestGET(h, path, readerToken, false), 200,
+			[]string{"No matching configuration entries."}, []string{"private-view"})
+	})
+
+	t.Run("include name", func(t *testing.T) {
+		write("named.conf", `include "settings.conf"; "private-alias.conf"; "views.conf";`)
+		write("settings.conf", "include")
+		if err := os.Symlink("settings.conf", filepath.Join(fixture.dir, "private-alias.conf")); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/configuration?kind=includes&q=private-alias"
+		assertBindResponse(t, bindTestGET(h, path, adminToken, false), 200,
+			[]string{"settings.conf:1:1"}, nil)
+		assertBindResponse(t, bindTestGET(h, path, readerToken, false), 200,
+			[]string{"No matching configuration entries."}, []string{"settings.conf:1:1"})
+	})
+}
+
 func TestReadOnlyBINDUnavailable(t *testing.T) {
 	fixture := openBindTestFixture(t)
 	cfg := fixture.config

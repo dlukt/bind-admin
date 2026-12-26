@@ -203,6 +203,103 @@ func TestProposeZoneRejectsAnIncludeInsideImplicitZone(t *testing.T) {
 	}
 }
 
+func TestProposeZoneEditsInSplitView(t *testing.T) {
+	cfg := writableConfig(t)
+	const main = `view "Public" {
+  zone "split.test" { include "split-zone.conf"; ;
+  include "view-body.conf";
+  include "close-view.conf";
+`
+	const splitZone = `type primary; file "split.db"; }`
+	const viewBody = `zone "whole.test" { type primary; file "whole.db"; };`
+	const closeView = "# closing fragment\n  };\n"
+	splitPath := filepath.Join(cfg.WorkDir, "split-zone.conf")
+	bodyPath := filepath.Join(cfg.WorkDir, "view-body.conf")
+	closePath := filepath.Join(cfg.WorkDir, "close-view.conf")
+	writeFile(t, cfg.MainConfig, main)
+	writeFile(t, splitPath, splitZone)
+	writeFile(t, bodyPath, viewBody)
+	writeFile(t, closePath, closeView)
+
+	b := openInstance(t, cfg)
+	splitID := ZoneID{View: "Public", Class: "IN", Name: "split.test."}
+	if _, err := b.ProposeZoneRemove(t.Context(), splitID); !errors.Is(err, ErrZoneEditTarget) {
+		t.Fatalf("split zone removal = %v, want invalid edit target", err)
+	}
+	wholeID := ZoneID{View: "Public", Class: "IN", Name: "whole.test."}
+	whole, err := b.ProposeZoneRemove(t.Context(), wholeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfigEdit(t, whole.File, bodyPath, viewBody, 0, len(viewBody), "")
+
+	addedID := ZoneID{View: "Public", Class: "IN", Name: "new.test."}
+	for _, path := range []string{"", splitPath} {
+		target := ZoneDeclarationTarget{ID: addedID, ConfigPath: path}
+		if _, err := b.ProposeZoneCreate(t.Context(), target, "new.db"); !errors.Is(err, ErrZoneEditTarget) {
+			t.Errorf("insertion at %q: %v, want invalid edit target", path, err)
+		}
+	}
+	add, err := b.ProposeZoneCreate(t.Context(), ZoneDeclarationTarget{ID: addedID, ConfigPath: closePath}, "new.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offset := strings.Index(closeView, "  };")
+	insert := "  \tzone \"new.test.\" IN {\n" +
+		"  \t\ttype primary;\n" +
+		"  \t\tfile \"" + filepath.Join(cfg.ManagedZonesDir, "new.db") + "\";\n" +
+		"  \t\tallow-update { none; };\n" +
+		"  \t\tdnssec-policy none;\n" +
+		"  \t\tmasterfile-format text;\n" +
+		"  \t};\n"
+	assertConfigEdit(t, add.File, closePath, closeView, offset, offset, insert)
+	assertFileText(t, cfg.MainConfig, main)
+	assertFileText(t, splitPath, splitZone)
+	writeFile(t, whole.File.Path, string(whole.File.After))
+	writeFile(t, add.File.Path, string(add.File.After))
+	inv, err := b.Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireZone(t, inv, splitID)
+	requireZone(t, inv, addedID)
+	if got := inv.FindZones(wholeID); len(got) != 0 {
+		t.Errorf("removed zone is still configured: %+v", got)
+	}
+}
+
+func TestProposeZoneRejectsIncludeEndingInAnotherScope(t *testing.T) {
+	cfg := writableConfig(t)
+	writeFile(t, cfg.MainConfig, `include "split.conf"; recursion no; };`)
+	split := filepath.Join(cfg.WorkDir, "split.conf")
+	writeFile(t, split, "options {")
+	b := openInstance(t, cfg)
+	target := ZoneDeclarationTarget{ID: ZoneID{Name: "new.test"}, ConfigPath: split}
+	if _, err := b.ProposeZoneCreate(t.Context(), target, "new.db"); !errors.Is(err, ErrZoneEditTarget) {
+		t.Fatalf("insertion in an open options block = %v, want invalid edit target", err)
+	}
+}
+
+func TestProposeZoneDistinguishesViewIncludeOccurrences(t *testing.T) {
+	cfg := writableConfig(t)
+	writeFile(t, cfg.MainConfig, `include "view.conf"; "A" { include "a.conf"; };
+include "view.conf"; "B" { include "b.conf"; };
+`)
+	writeFile(t, filepath.Join(cfg.WorkDir, "view.conf"), "view")
+	writeFile(t, filepath.Join(cfg.WorkDir, "a.conf"), "")
+	pathB := filepath.Join(cfg.WorkDir, "b.conf")
+	writeFile(t, pathB, "")
+	b := openInstance(t, cfg)
+	id := ZoneID{View: "A", Name: "new.test"}
+	if _, err := b.ProposeZoneCreate(t.Context(), ZoneDeclarationTarget{ID: id, ConfigPath: pathB}, "new.db"); !errors.Is(err, ErrZoneEditTarget) {
+		t.Fatalf("insertion in the other occurrence = %v, want invalid edit target", err)
+	}
+	id.View = "B"
+	if _, err := b.ProposeZoneCreate(t.Context(), ZoneDeclarationTarget{ID: id, ConfigPath: pathB}, "new.db"); err != nil {
+		t.Fatalf("insertion in the selected occurrence: %v", err)
+	}
+}
+
 func TestProposeZoneRemoveRejectsNonStaticOrReferencedZones(t *testing.T) {
 	for _, tc := range []struct {
 		name, config string

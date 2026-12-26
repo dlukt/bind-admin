@@ -24,12 +24,12 @@ type DirectiveSummary struct {
 // ConfigurationBlocks reports the known declaration headings in a parsed file.
 // Arguments, comments and bodies can contain secrets or ungranted zone data.
 func (i *Inventory) ConfigurationBlocks(path string) []DirectiveSummary {
-	tree, ok := i.Syntax(path)
-	if !ok {
+	file := i.files[path]
+	if file == nil {
 		return nil
 	}
 	var result []DirectiveSummary
-	for _, node := range tree.Nodes {
+	for _, node := range file.syntax.Nodes {
 		stmt, ok := node.(*namedconf.Stmt)
 		if !ok {
 			continue
@@ -39,8 +39,8 @@ func (i *Inventory) ConfigurationBlocks(path string) []DirectiveSummary {
 		switch keyword {
 		case "acl", "controls", "dnssec-policy", "key", "logging", "managed-keys",
 			"primaries", "server", "statistics-channels", "tls", "trust-anchors":
-			statement := configStatement{file: i.files[path], node: stmt, keyword: keyword}
-			result = append(result, DirectiveSummary{Name: keyword, Source: statement.source()})
+			source := file.source(stmt.Start()+first.offset, stmt.End())
+			result = append(result, DirectiveSummary{Name: keyword, Source: source})
 		}
 	}
 	return result
@@ -92,15 +92,16 @@ func readableOptionValue(name string, option Option) string {
 func readableACL(stmt configStatement) string {
 	// Limit the display to literal ACLs in the source file. Expanded includes
 	// can introduce data from another file with a different grant.
-	if !plainBlock(stmt) || stmt.arguments() != "" || len(stmt.node.Body) != 1 {
+	if !plainBlock(stmt) || stmt.arguments() != "" || !stmt.hasFileRange() {
 		return ""
 	}
-	child, ok := stmt.node.Body[0].(*namedconf.Stmt)
-	if !ok || child.HasBlock {
+	body := stmt.start.file.text[stmt.open.offset+1 : stmt.close.offset]
+	token, rest, err := nextConfigToken(body)
+	if err != nil {
 		return ""
 	}
-	token, rest, err := nextConfigToken(child.HeadRaw)
-	if err != nil || skipTrivia(rest) != "" {
+	semi, rest, err := nextConfigToken(rest)
+	if err != nil || semi.kind != ';' || skipTrivia(rest) != "" {
 		return ""
 	}
 	switch strings.ToLower(token.raw) {

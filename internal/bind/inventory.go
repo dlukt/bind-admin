@@ -26,7 +26,9 @@ type Include struct {
 	Target string
 	Parent int
 
-	scope configScope
+	scope     configScope
+	resume    configPosition
+	canAppend bool
 }
 
 // ZoneID identifies a zone by view, canonical class and absolute DNS name.
@@ -82,6 +84,8 @@ type View struct {
 	Source           Source
 	Implicit         bool
 	EffectiveOptions OptionSet
+
+	start, close configPosition
 }
 
 // Inventory is a snapshot of the configured files and declarations in BIND
@@ -100,7 +104,8 @@ type Inventory struct {
 }
 
 // Syntax returns a file's concrete syntax tree with comments and unknown
-// directives. Treat it as read-only while using the inventory.
+// directives. Physical fragments are available as raw text. Treat the tree as
+// read-only while using the inventory.
 func (i *Inventory) Syntax(path string) (*namedconf.File, bool) {
 	file, ok := i.files[path]
 	if !ok {
@@ -274,7 +279,7 @@ func parseView(stmt configStatement, declared OptionSet) (View, error) {
 	}
 	view := cfg.Views[0]
 	view.Name, view.Class = name, class
-	return View{View: view, Source: stmt.source()}, nil
+	return View{View: view, Source: stmt.source(), start: stmt.start, close: stmt.close}, nil
 }
 
 func parseZone(stmt configStatement, view View, global OptionSet, directory string) (Zone, error) {
@@ -368,7 +373,7 @@ func (z *Zone) readDataSource(stmt configStatement, declared OptionSet, director
 }
 
 func plainBlock(stmt configStatement) bool {
-	return stmt.node.HasBlock && skipTrivia(stmt.node.TrailingAfterR) == ""
+	return stmt.hasBlock() && skipTrivia(stmt.trailing) == ""
 }
 
 func blockIdentity(stmt configStatement) (name, class string, err error) {
@@ -397,7 +402,7 @@ func (t configToken) isWord() bool { return t.kind == 'w' || t.kind == '"' }
 
 func (s configStatement) word() (string, error) {
 	token, rest, err := nextConfigToken(s.arguments())
-	if s.node.HasBlock || err != nil || !token.isWord() || token.value() == "" || skipTrivia(rest) != "" {
+	if s.hasBlock() || err != nil || !token.isWord() || token.value() == "" || skipTrivia(rest) != "" {
 		return "", syntaxError("expected one value")
 	}
 	return token.value(), nil

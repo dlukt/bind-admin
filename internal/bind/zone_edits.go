@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dlukt/namedconf"
 	"github.com/dlukt/namedzone"
 )
 
@@ -153,6 +152,12 @@ func (b *Instance) removePrimary(ctx context.Context, inv *Inventory, zone Zone)
 			return ZoneDeclarationProposal{}, &ConfigError{Source: other.Source, Directive: "zone", Err: ErrZoneReferenced}
 		}
 	}
+	if zone.Source.End == zone.Source.Offset {
+		return ZoneDeclarationProposal{}, &ConfigError{
+			Source: zone.Source, Directive: "zone",
+			Err: fmt.Errorf("%w: declaration spans configuration files", ErrZoneEditTarget),
+		}
+	}
 	file, _, err := b.zoneEditSource(inv, zone.Source.File)
 	if err != nil {
 		return ZoneDeclarationProposal{}, err
@@ -204,13 +209,13 @@ func isStaticPrimary(zone Zone) bool {
 			return false
 		}
 		for _, item := range stmt.body {
-			head := skipTrivia(item.node.HeadRaw)
+			head := skipTrivia(item.head)
 			word := "none"
 			if suffix, negated := strings.CutPrefix(head, "!"); negated {
 				head, word = suffix, "any"
 			}
 			token, rest, err := nextConfigToken(head)
-			if err != nil || !token.isWord() || item.node.HasBlock ||
+			if err != nil || !token.isWord() || item.hasBlock() ||
 				!strings.EqualFold(token.value(), word) || skipTrivia(rest) != "" {
 				return false
 			}
@@ -247,25 +252,21 @@ func (b *Instance) zoneEditSource(inv *Inventory, name string) (*configFile, *In
 }
 
 func zoneInsertion(view *View, file *configFile, include *Include, before []byte) (offset int, indent string, err error) {
-	if view.Implicit && (include == nil || include.scope.kind == topLevel) {
+	if view.Implicit && (include == nil || (include.canAppend && include.scope.kind == topLevel)) {
 		return len(before), "", nil
 	}
-	if !view.Implicit && file.path == view.Source.File {
-		for _, node := range file.syntax.Nodes {
-			stmt, ok := node.(*namedconf.Stmt)
-			if !ok || !stmt.HasBlock || stmt.End() != view.Source.End {
-				continue
-			}
-			closeBrace := stmt.End() - len(stmt.TrailingAfterR) - len(stmt.RBraceRaw) - 1
-			lineStart := bytes.LastIndexByte(before[:closeBrace], '\n') + 1
-			prefix := before[lineStart:closeBrace]
-			if len(bytes.Trim(prefix, " \t")) == 0 {
-				return lineStart, string(prefix) + "\t", nil
-			}
-			return closeBrace, "\t", nil
+	// The closing brace is an insertion point even when the start of the
+	// view is in another file. zoneEditSource has checked for shared files.
+	if !view.Implicit && view.close.file == file {
+		closeBrace := view.close.offset
+		lineStart := bytes.LastIndexByte(before[:closeBrace], '\n') + 1
+		prefix := before[lineStart:closeBrace]
+		if len(bytes.Trim(prefix, " \t")) == 0 {
+			return lineStart, string(prefix) + "\t", nil
 		}
+		return closeBrace, "\t", nil
 	}
-	if !view.Implicit && include != nil && include.scope.kind == declarationBlock && include.scope.view == view.Source {
+	if !view.Implicit && include != nil && include.canAppend && include.scope.view == view.start {
 		return len(before), "", nil
 	}
 	return 0, "", fmt.Errorf("%w: file does not declare zones in the selected view", ErrZoneEditTarget)
