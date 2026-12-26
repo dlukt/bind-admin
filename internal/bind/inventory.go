@@ -25,6 +25,8 @@ type Include struct {
 	Name   string
 	Target string
 	Parent int
+
+	scope configScope
 }
 
 // ZoneID identifies a zone by view, canonical class and absolute DNS name.
