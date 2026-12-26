@@ -15,7 +15,13 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	if chrome == "" {
 		t.Skip("no Chromium found; set CHROME to verify the application layout")
 	}
-	server := httptest.NewServer(mustHandler(t, "http://127.0.0.1:8080"))
+	server := httptest.NewUnstartedServer(nil)
+	app, err := NewHandler(Config{BaseURL: "http://" + server.Listener.Addr().String()}, openTestAccounts(t), discardEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Config.Handler = app
+	server.Start()
 	defer server.Close()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
@@ -134,8 +140,22 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	`})
 	viewport(1280, 800, false)
 	systemTheme("dark")
+	signIn := func() {
+		t.Helper()
+		wait(`location.pathname === "/login" && document.readyState === "complete"`)
+		if err := browser.eval(ctx, session, `
+			document.getElementById("login-email").value = "admin@example.com";
+			document.getElementById("login-password").value = "valid-test-password";
+		`); err != nil {
+			t.Fatal(err)
+		}
+		focus("login-password")
+		key("Enter", 13)
+		wait(`location.pathname === "/" && !!window.templ?.sidebar && document.readyState === "complete"`)
+		wait(`!document.cookie.includes("bind_admin_session")`)
+	}
 	call("Page.navigate", map[string]any{"url": server.URL + "/"})
-	wait(`location.pathname === "/" && !!window.templ?.sidebar && document.readyState === "complete"`)
+	signIn()
 	wait(`getComputedStyle(document.documentElement).colorScheme === "dark"`)
 
 	key("Tab", 9)
@@ -236,6 +256,14 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 		&& document.getElementById("mobile-sidebar-trigger")?.getAttribute("aria-expanded") === "false"`)
 	assertCSP()
 
+	openMenu()
+	for range 5 {
+		key("ArrowDown", 40)
+	}
+	wait(`document.activeElement?.id === "sign-out-action" && document.activeElement?.textContent.trim() === "Abmelden"`)
+	key("Enter", 13)
+	signIn()
+
 	// Render and submit the HTML fallback with browser scripting disabled.
 	call("Emulation.setScriptExecutionDisabled", map[string]any{"value": true})
 	call("Page.navigate", map[string]any{"url": server.URL + "/configuration"})
@@ -251,4 +279,13 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	key("Enter", 13)
 	wait(`location.pathname === "/configuration" && document.documentElement.lang === "en"
 		&& document.querySelector("[role=status]")?.textContent === "Language saved."`)
+	if err := browser.eval(ctx, session, `document.querySelector(".application-account-fallback summary").focus()`); err != nil {
+		t.Fatal(err)
+	}
+	key("Enter", 13)
+	if err := browser.eval(ctx, session, `document.querySelector('.application-account-fallback button[form="sign-out-form"]').focus()`); err != nil {
+		t.Fatal(err)
+	}
+	key("Enter", 13)
+	wait(`location.pathname === "/login" && document.querySelector("h1")?.textContent === "Sign in"`)
 }

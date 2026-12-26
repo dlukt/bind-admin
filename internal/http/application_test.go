@@ -22,7 +22,8 @@ func TestSectionLanguageNegotiation(t *testing.T) {
 		{"unsupported saved choice", "de-AT", "es", "de", "Zonen", "Navigationspfad"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/zones", nil)
+			req := fixtureRequest(http.MethodGet, "/zones", nil)
+			addFixtureSession(req, adminToken)
 			req.Header.Set("Accept-Language", tc.accept)
 			if tc.saved != "" {
 				req.AddCookie(&http.Cookie{Name: languageCookie, Value: tc.saved})
@@ -37,7 +38,7 @@ func TestSectionLanguageNegotiation(t *testing.T) {
 				!strings.Contains(body, `href="http://127.0.0.1:8080/zones"`) {
 				t.Fatalf("status=%d Content-Language=%q, want %s and a localized %s document", rec.Code, rec.Header().Get("Content-Language"), tc.language, tc.title)
 			}
-			if got := rec.Header().Get("Vary"); got != "Accept-Language, Cookie" {
+			if got := rec.Header().Get("Vary"); got != "Accept-Language, Cookie, Datastar-Request" {
 				t.Errorf("Vary = %q", got)
 			}
 			if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
@@ -49,9 +50,21 @@ func TestSectionLanguageNegotiation(t *testing.T) {
 }
 
 func TestSavePreferences(t *testing.T) {
-	h := mustHandler(t, "https://example.com")
-	form := url.Values{"returnTo": {"/zones"}, "language": {"de"}}
-	post := preferenceRequest(form)
+	h, err := NewHandler(Config{BaseURL: "https://example.com", TrustedProxy: loopbackIP}, sampleSessions, discardEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := fixtureRequest(http.MethodGet, "/zones", nil)
+	useProxy(page, "example.com")
+	addFixtureSession(page, adminToken)
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, page)
+
+	form := url.Values{"returnTo": {"/zones"}, "language": {"de"}, csrfField: {documentCSRF(t, login)}}
+	post := formRequest("/preferences", form)
+	useProxy(post, "example.com")
+	addFixtureSession(post, adminToken)
+	post.Header.Set("Origin", "https://example.com")
 	post.Header.Set("Sec-Fetch-Site", "same-origin")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, post)
@@ -64,7 +77,9 @@ func TestSavePreferences(t *testing.T) {
 		t.Fatalf("save cookies = %v", cookies)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/zones", nil)
+	req := fixtureRequest(http.MethodGet, "/zones", nil)
+	useProxy(req, "example.com")
+	addFixtureSession(req, adminToken)
 	req.Header.Set("Accept-Language", "en-GB")
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
@@ -82,6 +97,7 @@ func TestSavePreferences(t *testing.T) {
 
 func TestRejectInvalidPreferences(t *testing.T) {
 	h := mustHandler(t, "http://127.0.0.1:8080")
+	csrf := documentCSRF(t, get(t, h, "/"))
 	for _, tc := range []struct {
 		name  string
 		form  url.Values
@@ -103,10 +119,11 @@ func TestRejectInvalidPreferences(t *testing.T) {
 		},
 		{
 			name: "cross origin", form: url.Values{"returnTo": {"/"}, "theme": {"dark"}}, site: "cross-site",
-			code: http.StatusForbidden, alert: "Die Anfrage zum Speichern der Einstellung wurde abgelehnt.",
+			code: http.StatusForbidden, alert: "Die Anfrage wurde abgelehnt.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.form.Set(csrfField, csrf)
 			req := preferenceRequest(tc.form)
 			req.Header.Set("Accept-Language", "de")
 			if tc.site != "" {
@@ -114,7 +131,7 @@ func TestRejectInvalidPreferences(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
-			if rec.Code != tc.code || !strings.Contains(rec.Body.String(), `role="alert">`+tc.alert) {
+			if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.alert) {
 				t.Fatalf("status=%d, want %d with German validation feedback", rec.Code, tc.code)
 			}
 			if rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("Location") != "" {
@@ -125,7 +142,7 @@ func TestRejectInvalidPreferences(t *testing.T) {
 }
 
 func preferenceRequest(form url.Values) *http.Request {
-	req := httptest.NewRequest(http.MethodPost, "/preferences", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := formRequest("/preferences", form)
+	addFixtureSession(req, adminToken)
 	return req
 }

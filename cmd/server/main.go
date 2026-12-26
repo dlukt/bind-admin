@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dlukt/bind-admin/internal/accounts"
 	apphttp "github.com/dlukt/bind-admin/internal/http"
+	"github.com/dlukt/bind-admin/internal/journal"
 )
 
 func main() {
@@ -43,10 +45,6 @@ func run(getenv func(string) string, ready io.Writer) error {
 	if err != nil {
 		return err
 	}
-	handler, err := apphttp.NewHandler(cfg)
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	store, err := accounts.Open(ctx, accounts.ConfigFromEnv(getenv))
 	cancel()
@@ -54,6 +52,12 @@ func run(getenv func(string) string, ready io.Writer) error {
 		return err
 	}
 	defer store.Close(context.Background())
+
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	handler, err := apphttp.NewHandler(cfg, store, journal.NewRecorder(logger))
+	if err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

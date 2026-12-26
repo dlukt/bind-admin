@@ -1,0 +1,61 @@
+// Package journal records structured application events for the service journal.
+package journal
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/deicod/auth/core"
+	"github.com/dlukt/bind-admin/internal/access"
+)
+
+type Action string
+
+const (
+	SignIn           Action = "session.login"
+	SignOut          Action = "session.logout"
+	UpdatePreference Action = "preferences.update"
+	ViewPage         Action = "page.view"
+	CheckTransport   Action = "http.transport"
+)
+
+type Result string
+
+const (
+	Succeeded       Result = "succeeded"
+	Unauthenticated Result = "unauthenticated"
+	Forbidden       Result = "forbidden"
+	InvalidCSRF     Result = "invalid_csrf"
+	InvalidInput    Result = "invalid_input"
+	InvalidLogin    Result = "invalid_credentials"
+	Failed          Result = "failed"
+)
+
+// Event carries stable identifiers and results. Targets come from resolved
+// application objects. Request URLs, input, and underlying errors stay outside the event.
+type Event struct {
+	Actor  core.ID
+	Time   time.Time
+	Target access.Object
+	Action Action
+	Result Result
+}
+
+type Record func(context.Context, Event)
+
+func NewRecorder(logger *slog.Logger) Record {
+	return func(ctx context.Context, event Event) {
+		actor := string(event.Actor)
+		if actor == "" {
+			actor = "anonymous"
+		}
+		logger.LogAttrs(ctx, slog.LevelInfo, "application event",
+			slog.String("actor", actor),
+			slog.Time("occurred_at", event.Time),
+			slog.Group("target", "kind", string(event.Target.Kind), "id", event.Target.ID),
+			slog.String("action", string(event.Action)),
+			slog.String("result", string(event.Result)),
+		)
+	}
+}

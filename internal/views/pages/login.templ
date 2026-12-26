@@ -1,0 +1,53 @@
+package pages
+
+import (
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/icon"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ SignIn(doc layouts.Document, locale localize.Locale, csrf string, message string) {
+	@layouts.Base(doc) {
+		<main class="account-page">
+			<section class="account-card" aria-labelledby="account-title">
+				<div class="account-brand">
+					<span class="application-section-icon">@icon.Server(icon.Props{Size: 17, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
+					<span>BIND Admin</span>
+				</div>
+				<h1 id="account-title">{ locale.Text("SignIn") }</h1>
+				if message != "" {
+					<p class="application-message" role="alert">{ locale.Text(message) }</p>
+				}
+				<form class="account-form" method="post" action="/login">
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label for="login-email">{ locale.Text("EmailAddress") }</label>
+					@input.Input(input.Props{
+						ID: "login-email", Name: "email", Type: "email", Required: true,
+						Attributes: templ.Attributes{"autocomplete": "username", "maxlength": "254"},
+					})
+					<label for="login-password">{ locale.Text("Password") }</label>
+					@input.Input(input.Props{
+						ID: "login-password", Name: "password", Type: "password", Required: true,
+						Attributes: templ.Attributes{"autocomplete": "current-password", "maxlength": "1024"},
+					})
+					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeLg}) {
+						{ locale.Text("SignIn") }
+					}
+				</form>
+			</section>
+		</main>
+	}
+}
+
+templ RequestError(doc layouts.Document, locale localize.Locale, message string) {
+	@layouts.Base(doc) {
+		<main class="account-page">
+			<section class="account-card" aria-labelledby="account-title">
+				<h1 id="account-title">{ locale.Text(message) }</h1>
+				<a href="/">{ locale.Text("BackToOverview") }</a>
+			</section>
+		</main>
+	}
+}

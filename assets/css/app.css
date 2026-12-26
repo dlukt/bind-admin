@@ -278,3 +278,61 @@ html:has(#application-no-script) .application-script-control {
   border-color: var(--destructive);
   color: var(--destructive);
 }
+
+.application-signout-action {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.account-page {
+  display: grid;
+  min-height: 100svh;
+  box-sizing: border-box;
+  place-items: center;
+}
+
+.account-card {
+  width: min(100%, 25rem);
+  box-sizing: border-box;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.account-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.account-card h1 {
+  margin: 0.875rem 0 1.25rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.account-form {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.account-form input {
+  box-sizing: border-box;
+  margin-bottom: 0.625rem;
+}
+
+.account-form button {
+  margin-top: 0.25rem;
+}
+
+.account-card a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}

@@ -1,29 +1,38 @@
 # BIND Admin
 
-A web UI project for managing BIND 9. The server-rendered application provides an overview and navigation for configuration, zones, operations, and administration. The account menu sets the language and color scheme for the browser. Go embeds the browser assets in the server binary. [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
+BIND Admin is a server-rendered web UI for BIND 9. Sign in to view the
+configuration, zones, and operations available to your account. The account menu
+sets the browser language and color scheme and provides sign-out.
+[Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
 ## Quick start
 
 Install Go 1.27.5 or newer and Make. Go can fetch a compatible toolchain automatically. The templ, shadcn-templ, goi18n, and Air CLIs are pinned in `go.mod`.
 
 ```sh
-make test
+make build
+BIND_ADMIN_STATE_DIR="$PWD/.bind-admin" ./bin/server bootstrap-admin --email admin@example.com --username admin
 make dev
 ```
 
-Open [the home page](http://127.0.0.1:8080/) or check `/healthz` for `ok`.
+Sign in at [the local home page](http://127.0.0.1:8080/) or check `/healthz` for `ok`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ADDR` | `:8080` | Listen address. Use `127.0.0.1:8080` for a loopback-only server. |
-| `BASE_URL` | `http://127.0.0.1:8080` | Public origin for canonical links. Use an absolute HTTP(S) origin with an optional trailing slash. |
+| `ADDR` | `127.0.0.1:8080` | Listen IP and port. A network listener requires an HTTPS proxy. |
+| `BASE_URL` | `http://127.0.0.1:8080` | Public origin used for canonical links and CSRF checks. An optional trailing slash is accepted. |
+| `BIND_ADMIN_TRUSTED_PROXY` | | IP of the immediate HTTPS proxy. Requires an HTTPS `BASE_URL`. |
 
-Set both variables when changing the local port. For deployment, use the public origin even when a proxy forwards requests to a different listen address.
+Set `ADDR` and `BASE_URL` together when changing the local port. For network
+access, configure a reverse proxy to terminate TLS, preserve the public
+`Host`, and overwrite `X-Forwarded-Proto` with `https` on HTTPS requests. The
+backend accepts proxy requests from the configured IP only. A proxy on the same
+host can use the default loopback listener.
 
 ```sh
-make build
-ADDR=:8080 BASE_URL=https://example.com ./bin/server
+BASE_URL=https://bind-admin.example.com BIND_ADMIN_TRUSTED_PROXY=127.0.0.1 ./bin/server
 ```
+
 
 ## Local accounts
 
@@ -50,12 +59,30 @@ For an administrator in the development database, use
 deployments, give the service user write access to a private state directory.
 For PostgreSQL, supply the DSN in the service environment.
 
-`make test` runs the SQLite account integration test. To run both backends,
-provide a PostgreSQL 19+ test database URL. Its user needs permission to create a
-test schema, which the test removes when it finishes.
+Administrators can access all sections and perform administrative and BIND
+actions. Read accounts can access the overview and operations status. Set
+`BIND_ADMIN_READ_GRANTS` in the service environment to grant additional read
+access by account ID. For example, an account with the ID `reader-id` can
+receive access to the configuration and zones sections.
+
+```json
+{"reader-id":[{"kind":"configuration"},{"kind":"zones"}]}
+```
+
+An entry with an `id` grants that specific object as well as access to its
+section. Each individual object uses its canonical ID for authorization. A
+section grant permits opening its overview.
+
+The service writes changes and failed actions as JSON events on stderr. Each
+event records the actor, time, target, action, and result. Sign-in failures use
+an anonymous actor.
+
+`make test` and `make test-e2e` verify SQLite by default. To run both backends,
+provide a PostgreSQL 19+ test database URL. Its user needs permission to create
+test schemas, which the tests remove when they finish.
 
 ```sh
-BIND_ADMIN_TEST_POSTGRES_DSN='postgres://localhost/bind_admin_test' go test -count=1 ./internal/accounts
+BIND_ADMIN_TEST_POSTGRES_DSN='postgres://localhost/bind_admin_test' make test test-e2e
 ```
 
 ## BIND setup
@@ -108,6 +135,8 @@ deadline and a 64 KiB combined stdout and stderr limit.
 | --- | --- |
 | `cmd/server` | Server entry point and listener |
 | `internal/accounts` | Local accounts, database setup, and session operations |
+| `internal/access` | Role and object access rules |
+| `internal/journal` | Structured application events |
 | `internal/bind` | BIND configuration, bounded file access, and tool probes |
 | `internal/http` | Routes, environment configuration, security headers, and asset serving |
 | `internal/views` | templ pages and the application layout |
