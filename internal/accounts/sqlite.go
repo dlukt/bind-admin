@@ -3,12 +3,7 @@ package accounts
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"io/fs"
-	"net/url"
-	"os"
-	"path/filepath"
 
 	"github.com/deicod/auth/core"
 	authsqlite "github.com/deicod/auth/sqlite"
@@ -17,25 +12,10 @@ import (
 )
 
 func openSQLite(ctx context.Context, stateDir string) (*Store, error) {
-	dir, err := appconfig.StateDir(stateDir)
+	dsn, err := appconfig.SQLiteDatabase(stateDir)
 	if err != nil {
-		return nil, fmt.Errorf("resolve SQLite accounts path: %w", err)
+		return nil, err
 	}
-	path := filepath.Join(dir, "accounts.sqlite3")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create SQLite accounts directory: %w", err)
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err == nil {
-		if err := file.Close(); err != nil {
-			return nil, fmt.Errorf("close new SQLite accounts file: %w", err)
-		}
-	} else if !errors.Is(err, fs.ErrExist) {
-		return nil, fmt.Errorf("create SQLite accounts file: %w", err)
-	}
-
-	query := url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)"}}
-	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: query.Encode()}
 	cfg := authsqlite.DefaultConfig()
 	cfg.DSN = dsn.String()
 	cfg.MaxOpenConns = 1

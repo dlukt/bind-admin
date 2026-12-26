@@ -22,20 +22,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deicod/auth/core"
+	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/appconfig"
 	"github.com/dlukt/bind-admin/internal/datastar"
+	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/jackc/pgx/v5"
 )
 
 func TestProductionBinary(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) {
-		testProductionBinary(t, []string{"BIND_ADMIN_AUTH_BACKEND=sqlite", "BIND_ADMIN_STATE_DIR=" + t.TempDir()})
+		testProductionBinary(t, appconfig.DatabaseConfig{Backend: "sqlite", StateDir: t.TempDir()})
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
-		testProductionBinary(t, []string{"BIND_ADMIN_AUTH_BACKEND=postgres", "BIND_ADMIN_POSTGRES_DSN=" + postgresTestDSN(t)})
+		testProductionBinary(t, appconfig.DatabaseConfig{Backend: "postgres", PostgresDSN: postgresTestDSN(t)})
 	})
 }
 
-func testProductionBinary(t *testing.T, setting []string) {
+func testProductionBinary(t *testing.T, database appconfig.DatabaseConfig) {
 	t.Helper()
 	bin := filepath.Join(moduleRoot(t), "bin", "server")
 	if _, err := os.Stat(bin); err != nil {
@@ -53,14 +57,24 @@ func testProductionBinary(t *testing.T, setting []string) {
 		"BASE_URL="+base,
 		"BIND_ADMIN_TRUSTED_PROXY=127.0.0.1",
 		"BIND_ADMIN_READ_GRANTS=",
+		"BIND_ADMIN_AUTH_BACKEND="+database.Backend,
+		"BIND_ADMIN_STATE_DIR="+database.StateDir,
+		"BIND_ADMIN_POSTGRES_DSN="+database.PostgresDSN,
 	)
-	env = append(env, setting...)
 	const email, password = "admin@example.com", "test-binary-password"
 	bootstrap := exec.CommandContext(t.Context(), bin, "bootstrap-admin", "--email", email, "--username", "admin")
 	bootstrap.Env = env
 	bootstrap.Stdin = strings.NewReader(password + "\n")
 	if out, err := bootstrap.CombinedOutput(); err != nil || string(out) != "Administrator created.\n" {
 		t.Fatalf("bootstrap administrator returned %v", err)
+	}
+	db := openJournalTestDB(t, database)
+	var admin core.ID
+	if err := db.QueryRowContext(t.Context(), "SELECT CAST(id AS TEXT) FROM users").Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "SELECT version_id FROM bind_admin_schema_version"); err == nil {
+		t.Fatal("expected an account-only database before server startup")
 	}
 
 	cmd := exec.Command(bin)
@@ -279,6 +293,12 @@ func testProductionBinary(t *testing.T, setting []string) {
 		t.Fatalf("revoked session replay returned %d", replayed.StatusCode)
 	}
 
+	assertJournalVersion(t, db)
+	requireJournalEvents(t, db, []journal.Event{
+		{Actor: admin, Target: access.Object{Kind: access.Session}, Action: journal.SignIn, Result: journal.Succeeded},
+		{Actor: admin, Target: access.Object{Kind: access.Session}, Action: journal.SignOut, Result: journal.Succeeded},
+		{Target: access.Object{Kind: access.Overview}, Action: journal.ViewPage, Result: journal.Unauthenticated},
+	})
 }
 
 var csrfInput = regexp.MustCompile(`name="csrf" value="([A-Za-z0-9_-]+)"`)
