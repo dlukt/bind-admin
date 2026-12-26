@@ -117,7 +117,7 @@ func TestMasterSourceMasksCannotBecomeVisibleData(t *testing.T) {
 		}
 	}
 	restored, err := projected.restore(projected.text)
-	if err != nil || restored != normalizeMasterNewlines(original) {
+	if err != nil || restored != original {
 		t.Fatalf("round trip = %q, %v", restored, err)
 	}
 }
@@ -131,8 +131,8 @@ func TestMasterSourcePreservesBareCarriageReturnInComment(t *testing.T) {
 	if strings.Count(projected.text, "\n") != 1 || strings.Contains(projected.text, "private") {
 		t.Fatalf("source projection = %q", projected.text)
 	}
-	updated := strings.Replace(projected.text, "192.0.2.1", "192.0.2.2", 1)
-	restored, err := projected.restore(updated)
+	updated := strings.Replace(normalizeSourceNewlines(projected.text), "192.0.2.1", "192.0.2.2", 1)
+	restored, err := projected.restore(restoreSourceLineEndings(projected.text, updated))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestMasterSourcePreservesLinesBetweenRepeatedText(t *testing.T) {
 	const original = "first A 192.0.2.1\nkeep A 192.0.2.2\r\nrepeated A 192.0.2.3\nlast A 192.0.2.4\n"
 	const submitted = "repeated A 192.0.2.3\nkeep A 192.0.2.2\nrepeated A 192.0.2.3\nlast A 192.0.2.5\n"
 	const want = "repeated A 192.0.2.3\nkeep A 192.0.2.2\r\nrepeated A 192.0.2.3\nlast A 192.0.2.5\n"
-	if actual := spliceMasterText(original, masterSourceReplacements(original, submitted)); actual != want {
+	if actual := spliceMasterText(original, masterSourceReplacements(original, restoreSourceLineEndings(original, submitted))); actual != want {
 		t.Fatalf("source changed bytes between edits: %q, want %q", actual, want)
 	}
 }

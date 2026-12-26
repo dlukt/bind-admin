@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/miekg/dns"
+	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
 var (
@@ -71,7 +71,7 @@ func (b *Instance) EditableMasterSource(master *MasterFile, path string) (Editab
 	if !utf8.ValidString(projection.text) || strings.ContainsRune(projection.text, 0) {
 		return EditableMasterSource{}, ErrMasterSourceTarget
 	}
-	return EditableMasterSource{Path: path, Revision: revision, Text: projection.text}, nil
+	return EditableMasterSource{Path: path, Revision: revision, Text: normalizeSourceNewlines(projection.text)}, nil
 }
 
 // Limit the browser editor independently of the masterfile and expansion
@@ -193,7 +193,7 @@ func projectMasterSource(text, revision string) (projectedMasterSource, error) {
 		end = span.end
 	}
 	visible.WriteString(text[end:])
-	projection.text = normalizeMasterNewlines(visible.String())
+	projection.text = visible.String()
 	return projection, nil
 }
 
@@ -248,128 +248,38 @@ func (protected masterSourceMask) contains(restored masterSourceMask) bool {
 	return protected.start <= restored.start && protected.end >= restored.end
 }
 
-var masterNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
-
-func normalizeMasterNewlines(text string) string { return masterNewlines.Replace(text) }
-
-type masterSourceLineKey struct {
-	text       string
-	terminated bool
-}
-
-type masterSourceLine struct {
-	textSpan
-	key    masterSourceLineKey
-	ending string
-}
-
-func masterSourceLines(text string) []masterSourceLine {
-	var lines []masterSourceLine
-	for start := 0; start < len(text); {
-		end := strings.IndexAny(text[start:], "\r\n")
-		if end < 0 {
-			lines = append(lines, masterSourceLine{textSpan: textSpan{start, len(text)}, key: masterSourceLineKey{text: text[start:]}})
-			break
-		}
-		end += start
-		next := end + 1
-		if strings.HasPrefix(text[end:], "\r\n") {
-			next++
-		}
-		lines = append(lines, masterSourceLine{
-			textSpan: textSpan{start, next}, key: masterSourceLineKey{text: text[start:end], terminated: true}, ending: text[end:next],
-		})
-		start = next
-	}
-	return lines
-}
-
-// The browser normalizes line endings. Keep matching physical lines in the
-// original file and use nearby original endings for replacement lines.
+// Keep whole-line replacements so the draft preview only shows changed lines
+// and the SOA serial patch can still address the proposed source.
 func masterSourceReplacements(before, after string) []masterReplacement {
-	old, next := masterSourceLines(before), masterSourceLines(after)
-	first := 0
-	for first < len(old) && first < len(next) && old[first].key == next[first].key {
-		first++
-	}
-	oldEnd, nextEnd := len(old), len(next)
-	for oldEnd > first && nextEnd > first && old[oldEnd-1].key == next[nextEnd-1].key {
-		oldEnd--
-		nextEnd--
-	}
-	if first == oldEnd && first == nextEnd {
+	if before == after {
 		return nil
 	}
-	positions := make(map[masterSourceLineKey][]int)
-	for i := first; i < oldEnd; i++ {
-		positions[old[i].key] = append(positions[old[i].key], i)
-	}
+	differ := diffmatchpatch.New()
+	old, next, lines := differ.DiffLinesToRunes(before, after)
+	diffs := differ.DiffCharsToLines(differ.DiffMainRunes(old, next, false), lines)
 	var edits []masterReplacement
-	oldStart, nextStart := first, first
-	for oldStart < oldEnd && nextStart < nextEnd {
-		match, line := nearestSourceLineMatch(positions, next[:nextEnd], oldStart, nextStart)
-		if match == -1 {
-			break
+	start, end := 0, 0
+	var inserted strings.Builder
+	appendEdit := func() {
+		if start != end || inserted.Len() != 0 {
+			edits = append(edits, masterReplacement{textSpan: textSpan{start, end}, text: inserted.String()})
+			inserted.Reset()
 		}
-		if match != oldStart || line != nextStart {
-			edits = append(edits, sourceLineEdit(old, oldStart, match, next[nextStart:line]))
+	}
+	for _, diff := range diffs {
+		switch diff.Type {
+		case diffmatchpatch.DiffEqual:
+			appendEdit()
+			end += len(diff.Text)
+			start = end
+		case diffmatchpatch.DiffDelete:
+			end += len(diff.Text)
+		case diffmatchpatch.DiffInsert:
+			inserted.WriteString(diff.Text)
 		}
-		oldStart, nextStart = match+1, line+1
 	}
-	if oldStart != oldEnd || nextStart != nextEnd {
-		edits = append(edits, sourceLineEdit(old, oldStart, oldEnd, next[nextStart:nextEnd]))
-	}
+	appendEdit()
 	return edits
-}
-
-// Prefer the match that skips the fewest lines on both sides. A newly typed
-// line may repeat later in the file, with unchanged lines between the copies.
-func nearestSourceLineMatch(positions map[masterSourceLineKey][]int, next []masterSourceLine, oldStart, nextStart int) (oldIndex, nextIndex int) {
-	oldIndex, nextIndex = -1, -1
-	distance, balance := len(next), 0
-	for i := nextStart; i < len(next) && i-nextStart <= distance; i++ {
-		matches := positions[next[i].key]
-		j := sort.SearchInts(matches, oldStart)
-		if j == len(matches) {
-			continue
-		}
-		removed, added := matches[j]-oldStart, i-nextStart
-		cost, paired := removed+added, min(removed, added)
-		if oldIndex == -1 || cost < distance || cost == distance && paired > balance {
-			oldIndex, nextIndex, distance, balance = matches[j], i, cost, paired
-		}
-	}
-	return oldIndex, nextIndex
-}
-
-func sourceLineEdit(old []masterSourceLine, start, end int, lines []masterSourceLine) masterReplacement {
-	replacement := masterReplacement{}
-	if start > 0 {
-		replacement.start = old[start-1].end
-	}
-	replacement.end = replacement.start
-	if end > start {
-		replacement.end = old[end-1].end
-	}
-	ending := "\n"
-	if start < len(old) && old[start].ending != "" {
-		ending = old[start].ending
-	} else if start > 0 && old[start-1].ending != "" {
-		ending = old[start-1].ending
-	}
-	var text strings.Builder
-	for i, line := range lines {
-		text.WriteString(line.key.text)
-		if line.key.terminated {
-			if len(lines) == end-start && old[start+i].ending != "" {
-				text.WriteString(old[start+i].ending)
-			} else {
-				text.WriteString(ending)
-			}
-		}
-	}
-	replacement.text = text.String()
-	return replacement
 }
 
 func (d *draftBuilder) planMasterSource(ctx context.Context, master *MasterFile, change MasterSourceChange) (MasterFileEdit, error) {
@@ -386,15 +296,17 @@ func (d *draftBuilder) planMasterSource(ctx context.Context, master *MasterFile,
 	if len(change.Text) > masterSourceLimit*2 || len(source.text) > masterSourceLimit {
 		return MasterFileEdit{}, ErrDraftLimit
 	}
-	text := normalizeMasterNewlines(change.Text)
-	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+	if !utf8.ValidString(change.Text) || strings.ContainsRune(change.Text, 0) {
 		return MasterFileEdit{}, ErrMasterSyntax
 	}
 	projection, err := projectMasterSource(source.text, change.Revision)
 	if err != nil {
 		return MasterFileEdit{}, err
 	}
-	text, err = projection.restore(text)
+	// Restore browser-normalized newlines before expanding protected bytes.
+	// The masks must still be protected in the exact text that BIND will read.
+	visible := restoreSourceLineEndings(projection.text, change.Text)
+	text, err := projection.restore(visible)
 	if err != nil {
 		var diagnostic *MasterFileError
 		if errors.As(err, &diagnostic) {
@@ -406,7 +318,7 @@ func (d *draftBuilder) planMasterSource(ctx context.Context, master *MasterFile,
 		return MasterFileEdit{}, err
 	}
 	edits := masterSourceReplacements(source.text, text)
-	return MasterFileEdit{Path: change.Path, Before: []byte(source.text), After: []byte(spliceMasterText(source.text, edits)), replacements: edits}, nil
+	return MasterFileEdit{Path: change.Path, Before: []byte(source.text), After: []byte(text), replacements: edits}, nil
 }
 
 // Resolve new include operands using the same read roots and working directory

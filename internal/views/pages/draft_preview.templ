@@ -26,7 +26,7 @@ templ DraftPreviewResult(locale localize.Locale, data DraftPageData) {
 			@draftFailure(locale, data.Failure)
 		}
 		if data.Activation != nil {
-			@draftActivation(locale, data.TransactionID, data.Activation)
+			@draftActivation(locale, data.TransactionID, data.Activation, data.Configuration)
 		} else if data.TransactionID != "" {
 			<p class="bind-note">{ locale.Text("BindDraftTransaction") } <code>{ data.TransactionID }</code></p>
 		}
@@ -79,33 +79,37 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 				}
 			</ul>
 		</section>
-		<section class="bind-panel" aria-labelledby="draft-zones-title">
-			<h2 id="draft-zones-title">{ locale.Text("BindDraftZones") }</h2>
-			<ul>
-				for _, zone := range preview.Zones {
-					<li>
-						<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
-						if zone.Declaration != "" {
-							<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
-						}
-						if zone.SerialRelevant {
-							<span class="bind-note">
-								if zone.ActiveSerial != nil {
-									{ locale.Text("BindLoadedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ActiveSerial), 10) }</code>
-								} else {
-									{ locale.Text("BindDraftSerialUnavailable") }
-								}
-							</span>
-						}
-						if zone.ProposedSerial != nil {
-							<span class="bind-note">
-								{ locale.Text("BindDraftProposedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ProposedSerial), 10) }</code>
-							</span>
-						}
-					</li>
-				}
-			</ul>
-		</section>
+		if preview.ConfigPath != "" {
+			<p class="bind-note">{ locale.Text("BindConfigurationDraftScope") }</p>
+		} else {
+			<section class="bind-panel" aria-labelledby="draft-zones-title">
+				<h2 id="draft-zones-title">{ locale.Text("BindDraftZones") }</h2>
+				<ul>
+					for _, zone := range preview.Zones {
+						<li>
+							<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
+							if zone.Declaration != "" {
+								<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
+							}
+							if zone.SerialRelevant {
+								<span class="bind-note">
+									if zone.ActiveSerial != nil {
+										{ locale.Text("BindLoadedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ActiveSerial), 10) }</code>
+									} else {
+										{ locale.Text("BindDraftSerialUnavailable") }
+									}
+								</span>
+							}
+							if zone.ProposedSerial != nil {
+								<span class="bind-note">
+									{ locale.Text("BindDraftProposedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ProposedSerial), 10) }</code>
+								</span>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
 		<section class="bind-panel" aria-labelledby="draft-files-title">
 			<h2 id="draft-files-title">{ locale.Text("BindDraftDiff") }</h2>
 			for _, file := range preview.Files {
@@ -163,11 +167,14 @@ templ draftConfirmation(locale localize.Locale, data DraftPageData) {
 	<section class="bind-panel bind-stack" aria-labelledby="draft-confirm-title" data-attr:hidden="$_zoneDraftChanged">
 		<h2 id="draft-confirm-title">{ locale.Text("BindDraftConfirmTitle") }</h2>
 		<ul class="bind-files">
+			if data.Preview.ConfigPath != "" {
+				<li><code>{ data.Preview.ConfigPath }</code> · { locale.Text("BindConfigurationDraftEffect") }</li>
+			}
 			for _, zone := range data.Preview.Zones {
 				<li><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { draftEffect(locale, zone.Declaration) }</li>
 			}
 		</ul>
-		<form action={ layouts.DraftActivatePath } method="post" data-zone-draft-request="activate" data-indicator="_zoneActivateBusy" data-on:submit__prevent={ activateDraftSubmit }>
+		<form action={ data.activatePath() } method="post" data-zone-draft-request="activate" data-indicator="_zoneActivateBusy" data-on:submit__prevent={ activateDraftSubmit }>
 			<input type="hidden" name="csrf" value={ data.CSRF }/>
 			<input type="hidden" name="draft" value={ data.Confirmation }/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: draftButton(draftRemovesZone(data.Preview)), Attributes: templ.Attributes{"data-attr:disabled": "$_zonePreviewBusy || $_zoneActivateBusy || $_zoneDraftChanged"}}) {
@@ -177,10 +184,10 @@ templ draftConfirmation(locale localize.Locale, data DraftPageData) {
 	</section>
 }
 
-templ draftActivation(locale localize.Locale, transaction string, activation *bind.DraftActivation) {
+templ draftActivation(locale localize.Locale, transaction string, activation *bind.DraftActivation, configuration bool) {
 	<section class="bind-panel bind-stack" aria-labelledby="draft-activation-title">
 		<h2 id="draft-activation-title">{ locale.Text("BindDraftResult") }</h2>
-		<p role="status" data-activation-outcome={ activation.Outcome }>{ locale.Text("BindDraftOutcome." + activation.Outcome) }</p>
+		<p role="status" data-activation-outcome={ activation.Outcome }>{ draftActivationMessage(locale, activation.Outcome, configuration) }</p>
 		<dl class="bind-facts">
 			<div>
 				<dt>{ locale.Text("BindDraftFileState") }</dt>

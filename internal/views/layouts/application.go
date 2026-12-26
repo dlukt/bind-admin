@@ -8,6 +8,10 @@ import (
 
 const applicationName = "BIND Admin"
 
+const ConfigurationPath = "/configuration"
+const ConfigurationSourcePath = ConfigurationPath + "/source"
+const ConfigurationPreviewPath = ConfigurationPath + "/preview"
+const ConfigurationActivatePath = ConfigurationPath + "/activate"
 const AdministrationPath = "/administration"
 const JournalPath = "/journal"
 const ZoneDetailPath = "/zones/detail"
@@ -35,6 +39,10 @@ type Section struct {
 	Icon        func(...icon.Props) templ.Component
 }
 
+func ConfigurationSection() Section {
+	return Section{Path: ConfigurationPath, Title: "Configuration", Icon: icon.Settings2, Description: "ConfigurationDescription"}
+}
+
 func ZonesSection() Section {
 	return Section{Path: "/zones", Title: "Zones", Icon: icon.Globe, Description: "ZonesDescription"}
 }
@@ -46,10 +54,7 @@ func OperationsSection() Section {
 func Sections() []Section {
 	return []Section{
 		{Path: "/", Title: "Overview", Icon: icon.LayoutDashboard},
-		{
-			Path: "/configuration", Title: "Configuration", Icon: icon.Settings2,
-			Description: "ConfigurationDescription",
-		},
+		ConfigurationSection(),
 		ZonesSection(),
 		OperationsSection(),
 		AdministrationSection(),

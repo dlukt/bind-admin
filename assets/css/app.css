@@ -732,6 +732,14 @@ html:has(#application-no-script) .application-script-control {
   font-weight: 400;
 }
 
+.bind-field textarea.bind-config-source {
+  padding: 0.75rem;
+  font-family: ui-monospace, monospace;
+  line-height: 1.5;
+  resize: vertical;
+  tab-size: 4;
+}
+
 .bind-field select,
 .bind-field textarea {
   min-height: 2.25rem;

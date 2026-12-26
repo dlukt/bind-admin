@@ -1,0 +1,27 @@
+package pages
+
+import "github.com/dlukt/bind-admin/internal/views/layouts"
+
+templ ConfigurationSource(page layouts.ApplicationPage, data ConfigurationSourceData) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		<a class="bind-link" href={ layouts.ConfigurationPath }>{ page.Locale.Text("BindConfigurationSourceList") }</a>
+		if data.Problem.Message != "" {
+			@bindIssue(page.Locale, data.Problem)
+		} else {
+			<form class="bind-panel bind-stack" action={ layouts.ConfigurationPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ configurationPreviewSubmit } data-on:input="$_zoneDraftChanged = true">
+				<input type="hidden" name="csrf" value={ page.CSRF }/>
+				<input type="hidden" name="file" value={ data.Path }/>
+				<input type="hidden" name="revision" value={ data.Revision }/>
+				<div class="bind-field">
+					<label for="configuration-source"><code>{ data.Path }</code></label>
+					<p class="bind-note" id="configuration-source-help">{ page.Locale.Text("BindConfigurationSourceHelp") }</p>
+					<textarea class="bind-config-source" id="configuration-source" name="source" rows="20" wrap="off" spellcheck="false" autocapitalize="off" aria-describedby="configuration-source-help">{ "\n" + data.Text }</textarea>
+				</div>
+				@draftPreviewButton(page.Locale, "BindDraftPreview")
+			</form>
+			@draftFeedback(page.Locale)
+			<div id={ DraftPreviewID }></div>
+		}
+	}
+}

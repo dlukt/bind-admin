@@ -7,6 +7,7 @@ import (
 	"github.com/dlukt/bind-admin/components/button"
 	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
 const (
@@ -57,10 +58,20 @@ type ConfigurationData struct {
 	Problem    BindProblem
 	MainConfig string
 	Files      []string
+	SourceURLs map[string]string
 	Includes   []bind.Include
 	Views      []ConfigurationView
 	Directives []bind.DirectiveSummary
 }
+
+type ConfigurationSourceData struct {
+	Path     string
+	Text     string
+	Revision string
+	Problem  BindProblem
+}
+
+const configurationPreviewSubmit = "if (!$_zonePreviewBusy && !$_zoneActivateBusy) { $_zoneDraftChanged = false; @post('" + layouts.ConfigurationPreviewPath + "', {contentType: 'form', retry: 'never', openWhenHidden: true}) }"
 
 func (d ConfigurationData) count() int {
 	return len(d.Files) + len(d.Includes) + len(d.Views) + len(d.Directives)

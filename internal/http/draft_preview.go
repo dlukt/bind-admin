@@ -27,21 +27,37 @@ var draftPreviewAccess = endpoint{
 func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
 	changes, back, err := draftInput(r)
 	data := pages.DraftPageData{BackURL: back}
+	if len(changes) == 1 {
+		data.Zone = changes[0].Zone
+	}
+	h.reviewDraft(w, r, data, draftPreviewAccess.rule.Object, err, func() (*bind.Draft, error) {
+		return h.bind.ProposeDraft(r.Context(), changes...)
+	})
+}
+
+func (h *handler) reviewDraft(
+	w http.ResponseWriter, r *http.Request, data pages.DraftPageData, target access.Object,
+	inputErr error, propose func() (*bind.Draft, error),
+) {
 	status, result := http.StatusOK, journal.Succeeded
 	switch {
-	case err != nil:
+	case inputErr != nil:
 		status, result = http.StatusBadRequest, journal.InvalidInput
-		data.Problem = h.draftProblem(r, err, "BindDraftInvalid")
+		data.Problem = h.draftProblem(r, inputErr, "BindDraftInvalid")
 	case h.bind == nil:
 		status, result = http.StatusServiceUnavailable, journal.Failed
 		data.Problem.Message = "BindConfigurationUnavailable"
 	default:
-		draft, err := h.bind.ProposeDraft(r.Context(), changes...)
+		draft, err := propose()
 		if err != nil {
 			status, result = http.StatusUnprocessableEntity, journal.Failed
 			data.Problem = h.draftProblem(r, err, "BindDraftFailed")
-			if len(changes) == 1 && errors.Is(err, bind.ErrSourceModeRequired) {
-				data.SourceURL = zoneSourcePath(changes[0].Zone, data.Problem.Source.File, data.Problem.Source.Line)
+			switch {
+			case data.Configuration && errors.Is(err, bind.ErrDraftConflict):
+				status = http.StatusConflict
+				data.Problem.Message = "BindConfigurationSourceStale"
+			case data.Zone.Name != "" && errors.Is(err, bind.ErrSourceModeRequired):
+				data.SourceURL = zoneSourcePath(data.Zone, data.Problem.Source.File, data.Problem.Source.Line)
 			}
 			break
 		}
@@ -60,7 +76,11 @@ func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.audit(r, requestIdentity(r).user.ID, draftTarget(data.Preview), journal.PreviewDraft, result)
+	action := journal.PreviewDraft
+	if data.Configuration {
+		action = journal.PreviewConfigurationDraft
+	}
+	h.audit(r, requestIdentity(r).user.ID, draftTarget(target, data.Preview), action, result)
 	h.draftResponse(w, r, status, "BindDraftPreview", data)
 }
 
@@ -78,10 +98,14 @@ func draftInput(r *http.Request) ([]bind.DraftChange, string, error) {
 }
 
 func (h *handler) offerDraft(r *http.Request, data *pages.DraftPageData, draft *bind.Draft) {
-	if !h.grants.Allows(requestIdentity(r).user, draftActivateAccess.rule) {
+	rule := draftActivateAccess.rule
+	if data.Configuration {
+		rule = configurationActivateAccess.rule
+	}
+	if !h.grants.Allows(requestIdentity(r).user, rule) {
 		return
 	}
-	data.Confirmation = h.drafts.put(h.draftOwner(r), data.BackURL, draft)
+	data.Confirmation = h.drafts.put(h.draftOwner(r, rule.Object.Kind), data.BackURL, draft)
 	if data.Confirmation == "" {
 		data.Problem.Message = "BindDraftLimit"
 	}
@@ -89,6 +113,9 @@ func (h *handler) offerDraft(r *http.Request, data *pages.DraftPageData, draft *
 
 func (h *handler) draftResponse(w http.ResponseWriter, r *http.Request, status int, title string, data pages.DraftPageData) {
 	section := layouts.ZonesSection()
+	if data.Configuration {
+		section = layouts.ConfigurationSection()
+	}
 	section.Title = title
 	page := h.applicationPage(r, section, status, "")
 	data.CSRF = page.CSRF
@@ -112,9 +139,8 @@ func (h *handler) filterDraftDiagnostics(r *http.Request, validation bind.DraftV
 	}
 }
 
-func draftTarget(preview *bind.DraftPreview) access.Object {
-	target := access.Object{Kind: access.Zones}
-	if preview != nil && len(preview.Zones) == 1 {
+func draftTarget(target access.Object, preview *bind.DraftPreview) access.Object {
+	if target.Kind == access.Zones && preview != nil && len(preview.Zones) == 1 {
 		target.ID = preview.Zones[0].ID.GrantID()
 	}
 	return target
@@ -166,6 +192,9 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		message string
 	}{
 		{bind.ErrDraftChange, "BindDraftInvalid"},
+		{bind.ErrConfigSourceTarget, "BindConfigurationSourceTarget"},
+		{bind.ErrConfigSourceText, "BindConfigurationSourceText"},
+		{bind.ErrConfigSourceMasked, "BindConfigurationSourceMasked"},
 		{errMasterHost, "BindZoneMasterHostInvalid"},
 		{errMasterAddress, "BindZoneMasterAddressInvalid"},
 		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},

@@ -12,7 +12,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-func TestIsolatedBind(t *testing.T) {
+func isolatedBindConfig(t *testing.T) Config {
+	t.Helper()
 	workDir := os.Getenv("BIND_FIXTURE_DIR")
 	if workDir == "" {
 		t.Skip("run with the isolated BIND fixture through make test-bind")
@@ -41,6 +42,12 @@ func TestIsolatedBind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func TestIsolatedBind(t *testing.T) {
+	cfg := isolatedBindConfig(t)
+	workDir, zoneDir := cfg.WorkDir, cfg.ManagedZonesDir
 	instance := openInstance(t, cfg)
 	report := instance.Probe(t.Context())
 	want := Capabilities{
