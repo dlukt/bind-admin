@@ -215,6 +215,12 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 		key("Tab", 9)
 		wait(`document.getElementById("application-sidebar-mobile")?.contains(document.activeElement)`)
 	}
+	// Press Escape from a link whose desktop tooltip is hidden in the drawer.
+	if err := browser.eval(ctx, session, `document.querySelector("#application-sidebar-mobile .application-brand-link").focus()`); err != nil {
+		t.Fatal(err)
+	}
+	key("Tab", 9)
+	wait(`document.activeElement?.matches("#application-sidebar-mobile nav a[href='/']") === true`)
 	key("Escape", 27)
 	wait(`document.activeElement?.id === "mobile-sidebar-trigger"
 		&& document.activeElement.getAttribute("aria-expanded") === "false"`)

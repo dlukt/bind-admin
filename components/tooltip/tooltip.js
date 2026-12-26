@@ -139,7 +139,7 @@
     // the sidebar's menu tooltips while it is expanded.
     if (trigger.hasAttribute("data-trigger-disabled")) return;
     const content = contentFor(trigger);
-    if (!content) return;
+    if (!content || content.hidden) return;
     content._templOpen = true;
     content._templOpenEventType = details.event?.type ?? null;
     content._templEnding = false;
@@ -158,14 +158,14 @@
 
     // Positioned first, then the enter animation plays in place.
     startAutoPositioning(content, trigger).then(() => {
-      if (positionerOf(content).hidden) return; // closed meanwhile
+      if (!content._templOpen) return; // closed while positioning
       window.templ.transition.open(statusOf(content));
       trigger.setAttribute("data-popup-open", "");
     });
   }
 
   function close(content, details = {}) {
-    if (positionerOf(content).hidden) return;
+    if (!content._templOpen || positionerOf(content).hidden) return;
     content._templOpen = false;
     content._templOpenEventType = null;
     content._templEnding = true;
@@ -191,6 +191,7 @@
     if (!trigger) return false;
     const content = contentFor(trigger);
     if (!content || !!content._templOpen === nextOpen) return false;
+    if (nextOpen && content.hidden) return false;
     const accepted = content.dispatchEvent(
       new CustomEvent("tooltip-open-change", {
         bubbles: true,
@@ -285,4 +286,6 @@
       window.templ.portal.remove(portalNodeOf(content));
     },
   });
+
+  window.templ.tooltip = { close };
 })();
