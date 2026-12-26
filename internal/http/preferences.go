@@ -117,6 +117,12 @@ func noticeMessage(kind string) string {
 		return "SessionsRevoked"
 	case "invitation-accepted":
 		return "InvitationAccepted"
+	case "systemd-start":
+		return "SystemdCompleted.start"
+	case "systemd-stop":
+		return "SystemdCompleted.stop"
+	case "systemd-restart":
+		return "SystemdCompleted.restart"
 	default:
 		return ""
 	}

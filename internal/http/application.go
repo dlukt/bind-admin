@@ -20,7 +20,7 @@ var (
 		"/":                        {Permission: access.Read, Object: access.Object{Kind: access.Overview}},
 		"/configuration":           {Permission: access.Read, Object: access.Object{Kind: access.Configuration}},
 		"/zones":                   {Permission: access.Read, Object: access.Object{Kind: access.Zones}},
-		"/operations":              {Permission: access.Read, Object: access.Object{Kind: access.Operations}},
+		layouts.OperationsPath:     {Permission: access.Read, Object: access.Object{Kind: access.Operations}},
 		layouts.AdministrationPath: {Permission: access.ManageAccounts, Object: access.Object{Kind: access.Administration}},
 		layouts.JournalPath:        {Permission: access.ReadJournal, Object: access.Object{Kind: access.Journal}},
 	}
@@ -43,6 +43,7 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 		rule: sectionAccess["/zones"], action: journal.ViewPage,
 	}, h.zoneDetail))
 	h.registerAdministration(mux)
+	h.registerSystemd(mux)
 
 	login := endpoint{
 		rule: access.Rule{Object: sessionObject}, action: journal.SignIn,
@@ -82,7 +83,7 @@ func (h *handler) renderSection(
 ) {
 	page := h.applicationPage(r, section, status, message)
 	switch section.Path {
-	case "/", "/operations":
+	case "/", layouts.OperationsPath:
 		h.renderService(w, r, page, status)
 	case "/configuration":
 		h.renderConfiguration(w, r, page, status)
