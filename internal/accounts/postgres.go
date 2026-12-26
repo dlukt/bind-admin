@@ -68,7 +68,8 @@ func openPostgres(ctx context.Context, dsn string) (*Store, error) {
 		return nil, postgresError{"initialize the PostgreSQL account schema", err}
 	}
 	return &Store{
-		accountService: service,
+		accountService:     service,
+		accountTransaction: postgresAccountTransaction(service),
 		createFirstAdmin: func(ctx context.Context, user core.User) error {
 			return createPostgresAdmin(ctx, service, user)
 		},
@@ -77,11 +78,7 @@ func openPostgres(ctx context.Context, dsn string) (*Store, error) {
 
 func createPostgresAdmin(ctx context.Context, service *authpgx.Service, user core.User) error {
 	err := service.InTx(ctx, func(tx pgx.Tx, _ *authpgx.Transaction) error {
-		if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`); err != nil {
-			return err
-		}
-		// Serialize the check and insert with other writers to the users table.
-		if _, err := tx.Exec(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		if err := lockPostgresUsers(ctx, tx); err != nil {
 			return err
 		}
 		var exists bool
@@ -91,22 +88,40 @@ func createPostgresAdmin(ctx context.Context, service *authpgx.Service, user cor
 		if exists {
 			return ErrAdminExists
 		}
-		_, err := repos.NewUserRepositoryWithDB(tx, 0).Create(ctx, models.User{
-			Email:        user.Email,
-			Username:     user.Username,
-			PasswordHash: user.PasswordHash,
-			Role:         string(user.Role),
-			IsVerified:   user.IsVerified,
-			CreatedAt:    user.CreatedAt,
-			UpdatedAt:    user.UpdatedAt,
-			VerifiedAt:   user.VerifiedAt,
-		})
+		_, err := insertPostgresUser(ctx, tx, user)
 		return err
 	})
 	if err != nil && !errors.Is(err, ErrAdminExists) && !errors.Is(err, core.ErrEmailExists) && !errors.Is(err, core.ErrUsernameExists) {
 		return postgresError{"create the first PostgreSQL administrator", err}
 	}
 	return err
+}
+
+// Serialize administrator checks and writes with other writers to the users table.
+// Use READ COMMITTED so a transaction waiting for the lock sees the last writer.
+func lockPostgresUsers(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`)
+	return err
+}
+
+func insertPostgresUser(ctx context.Context, tx pgx.Tx, user core.User) (core.UserPublic, error) {
+	row, err := repos.NewUserRepositoryWithDB(tx, 0).Create(ctx, models.User{
+		Email:        user.Email,
+		Username:     user.Username,
+		PasswordHash: user.PasswordHash,
+		Role:         string(user.Role),
+		IsVerified:   user.IsVerified,
+		CreatedAt:    user.CreatedAt,
+		UpdatedAt:    user.UpdatedAt,
+		VerifiedAt:   user.VerifiedAt,
+	})
+	if err != nil {
+		return core.UserPublic{}, err
+	}
+	return core.NewUserPublic(models.UserToCore(row)), nil
 }
 
 // Driver errors can include connection settings and values from SQL statements.

@@ -26,7 +26,8 @@ type accountService interface {
 // Store provides password and session operations backed by deicod/auth.
 type Store struct {
 	accountService
-	createFirstAdmin func(context.Context, core.User) error
+	createFirstAdmin   func(context.Context, core.User) error
+	accountTransaction func(context.Context, bool, func(context.Context, managementTransaction) error) error
 }
 
 // Open connects to the configured database and applies the auth migrations.
