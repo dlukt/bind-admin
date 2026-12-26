@@ -288,4 +288,66 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	}
 	key("Enter", 13)
 	wait(`location.pathname === "/login" && document.querySelector("h1")?.textContent === "Sign in"`)
+	eval := func(script string) {
+		t.Helper()
+		if err := browser.eval(ctx, session, script); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eval(`
+		document.getElementById("login-email").value = "admin@example.com";
+		document.getElementById("login-password").value = "valid-test-password";
+	`)
+	focus("login-password")
+	key("Enter", 13)
+	wait(`location.pathname === "/" && document.querySelector("h1")?.textContent === "Overview"`)
+
+	// Use the native account forms at the mobile viewport with scripting disabled.
+	call("Page.navigate", map[string]any{"url": server.URL + "/administration"})
+	wait(`document.querySelector("h1")?.textContent === "Administration"
+		&& document.documentElement.scrollWidth <= window.innerWidth`)
+	eval(`
+		document.getElementById("create-user-email").value = "reader.browser@example.com";
+		document.getElementById("create-user-username").value = "browser-reader";
+		document.getElementById("create-user-password").value = "reader-browser-password";
+	`)
+	focus("create-user-password")
+	key("Enter", 13)
+	wait(`document.querySelector("[role=status]")?.textContent === "User account created."
+		&& Array.from(document.querySelectorAll(".administration-user h3")).some(h => h.textContent === "browser-reader")`)
+	eval(`
+		document.getElementById("invite-user-email").value = "invitee.browser@example.com";
+		document.getElementById("invite-user-username").value = "browser-invitee";
+		document.querySelector('form[action="/administration/invitations"] button[type=submit]').focus();
+	`)
+	key("Enter", 13)
+	wait(`document.querySelector("h1")?.textContent === "Invitation ready"
+		&& document.getElementById("issued-invitation-code").readOnly`)
+	var code string
+	if err := browser.evalInto(ctx, session, `document.getElementById("issued-invitation-code").value`, &code); err != nil {
+		t.Fatal(err)
+	}
+	call("Page.navigate", map[string]any{"url": server.URL + "/administration"})
+	wait(`document.querySelector("h1")?.textContent === "Administration"
+		&& document.querySelector(".administration-user summary") !== null`)
+	eval(`document.querySelector(".administration-user summary").focus()`)
+	key("Enter", 13)
+	wait(`document.querySelector(".administration-user details").open`)
+	key("Tab", 9)
+	wait(`document.activeElement?.textContent.trim() === "Confirm revocation"`)
+	key("Enter", 13)
+	wait(`location.pathname === "/login"
+		&& document.querySelector("[role=status]")?.textContent === "All sessions for the account were revoked."`)
+	eval(`document.querySelector('a[href="/invitation"]').focus()`)
+	key("Enter", 13)
+	wait(`location.pathname === "/invitation" && document.getElementById("invitation-code") !== null`)
+	eval(fmt.Sprintf(`
+		document.getElementById("invitation-code").value = %q;
+		document.getElementById("invitation-password").value = "invitation-browser-password";
+		document.getElementById("invitation-confirmation").value = "invitation-browser-password";
+	`, code))
+	focus("invitation-confirmation")
+	key("Enter", 13)
+	wait(`location.pathname === "/login" &&
+		document.querySelector("[role=status]")?.textContent.startsWith("Invitation accepted.")`)
 }

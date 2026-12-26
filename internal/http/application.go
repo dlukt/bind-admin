@@ -17,11 +17,11 @@ import (
 
 var (
 	sectionAccess = map[string]access.Rule{
-		"/":               {Permission: access.Read, Object: access.Object{Kind: access.Overview}},
-		"/configuration":  {Permission: access.Read, Object: access.Object{Kind: access.Configuration}},
-		"/zones":          {Permission: access.Read, Object: access.Object{Kind: access.Zones}},
-		"/operations":     {Permission: access.Read, Object: access.Object{Kind: access.Operations}},
-		"/administration": {Permission: access.ManageAccounts, Object: access.Object{Kind: access.Administration}},
+		"/":                        {Permission: access.Read, Object: access.Object{Kind: access.Overview}},
+		"/configuration":           {Permission: access.Read, Object: access.Object{Kind: access.Configuration}},
+		"/zones":                   {Permission: access.Read, Object: access.Object{Kind: access.Zones}},
+		"/operations":              {Permission: access.Read, Object: access.Object{Kind: access.Operations}},
+		layouts.AdministrationPath: {Permission: access.ManageAccounts, Object: access.Object{Kind: access.Administration}},
 	}
 	sessionObject     = access.Object{Kind: access.Session}
 	preferencesObject = access.Object{Kind: access.Preferences}
@@ -38,9 +38,11 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 		}, h.sectionPage(section)))
 	}
 
+	h.registerAdministration(mux)
+
 	login := endpoint{
 		rule: access.Rule{Object: sessionObject}, action: journal.SignIn,
-		allowAnonymous: true, maxBody: 8192,
+		anonymousCSRF: loginPurpose, maxBody: 8192,
 	}
 	mux.HandleFunc("GET /login", h.authorize(login, h.showLogin))
 	mux.HandleFunc("POST /login", h.authorize(login, h.login))
@@ -67,23 +69,26 @@ func (h *handler) visibleSections(r *http.Request) []layouts.Section {
 
 func (h *handler) sectionPage(section layouts.Section) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		message := ""
-		if r.Method == http.MethodGet {
-			kind, path, _ := strings.Cut(cookieValue(r, noticeCookie), ":")
-			if section.Path == path {
-				message = preferenceNotice(kind)
-				h.setPreferenceCookie(w, r, noticeCookie, "", -1)
-			}
-		}
-		h.renderSection(w, r, section, http.StatusOK, message)
+		h.renderSection(w, r, section, http.StatusOK, h.takeNotice(w, r, section.Path))
 	}
 }
 
 func (h *handler) renderSection(
 	w http.ResponseWriter, r *http.Request, section layouts.Section, status int, message string,
 ) {
+	page := h.applicationPage(r, section, status, message)
+	if section.Path == layouts.AdministrationPath {
+		h.renderAdministration(w, r, page, status, pages.UserForm{})
+		return
+	}
+	if err := renderDocument(w, r, page.Locale, status, pages.Section(page)); err != nil {
+		h.audit(r, requestIdentity(r).user.ID, sectionAccess[section.Path].Object, journal.ViewPage, journal.Failed)
+	}
+}
+
+func (h *handler) applicationPage(r *http.Request, section layouts.Section, status int, message string) layouts.ApplicationPage {
 	locale := h.requestLocale(r)
-	page := layouts.ApplicationPage{
+	return layouts.ApplicationPage{
 		Canonical:        h.canonical(section.Path),
 		Locale:           locale,
 		Section:          section,
@@ -94,9 +99,6 @@ func (h *handler) renderSection(
 		MessageIsError:   status >= http.StatusBadRequest,
 		CSRF:             h.csrfToken("session", requestIdentity(r).session),
 		AccountAction:    layouts.SignOutAction(locale),
-	}
-	if err := renderDocument(w, r, locale, status, pages.Section(page)); err != nil {
-		h.audit(r, requestIdentity(r).user.ID, sectionAccess[section.Path].Object, journal.ViewPage, journal.Failed)
 	}
 }
 

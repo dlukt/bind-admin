@@ -8,6 +8,15 @@ import (
 
 const applicationName = "BIND Admin"
 
+const AdministrationPath = "/administration"
+
+func AdministrationSection() Section {
+	return Section{
+		Path: AdministrationPath, Title: "Administration", Icon: icon.UsersRound,
+		Description: "AdministrationDescription",
+	}
+}
+
 type Section struct {
 	Path        string
 	Title       string
@@ -31,10 +40,7 @@ func Sections() []Section {
 			Path: "/operations", Title: "Operations", Icon: icon.Activity,
 			Description: "OperationsDescription", Empty: "OperationsUnavailable",
 		},
-		{
-			Path: "/administration", Title: "Administration", Icon: icon.UsersRound,
-			Description: "AdministrationDescription", Empty: "AdministrationUnavailable",
-		},
+		AdministrationSection(),
 	}
 }
 

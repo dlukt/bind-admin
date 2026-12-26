@@ -30,6 +30,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const (
+	testAdministratorEmail    = "admin@example.com"
+	testAdministratorPassword = "test-binary-password"
+)
+
 func TestProductionBinary(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) {
 		testProductionBinary(t, appconfig.DatabaseConfig{Backend: "sqlite", StateDir: t.TempDir()})
@@ -61,10 +66,9 @@ func testProductionBinary(t *testing.T, database appconfig.DatabaseConfig) {
 		"BIND_ADMIN_STATE_DIR="+database.StateDir,
 		"BIND_ADMIN_POSTGRES_DSN="+database.PostgresDSN,
 	)
-	const email, password = "admin@example.com", "test-binary-password"
-	bootstrap := exec.CommandContext(t.Context(), bin, "bootstrap-admin", "--email", email, "--username", "admin")
+	bootstrap := exec.CommandContext(t.Context(), bin, "bootstrap-admin", "--email", testAdministratorEmail, "--username", "admin")
 	bootstrap.Env = env
-	bootstrap.Stdin = strings.NewReader(password + "\n")
+	bootstrap.Stdin = strings.NewReader(testAdministratorPassword + "\n")
 	if out, err := bootstrap.CombinedOutput(); err != nil || string(out) != "Administrator created.\n" {
 		t.Fatalf("bootstrap administrator returned %v", err)
 	}
@@ -163,7 +167,7 @@ func testProductionBinary(t *testing.T, database appconfig.DatabaseConfig) {
 		t.Fatalf("login form returned %d", login.StatusCode)
 	}
 	loginCSRF := csrfValue(t, loginBody)
-	credentials := url.Values{"email": {email}, "password": {password}, "csrf": {loginCSRF}}
+	credentials := url.Values{"email": {testAdministratorEmail}, "password": {testAdministratorPassword}, "csrf": {loginCSRF}}
 	signIn, err := client.PostForm(base+"/login", credentials)
 	if err != nil {
 		t.Fatal(err)
@@ -298,6 +302,9 @@ func testProductionBinary(t *testing.T, database appconfig.DatabaseConfig) {
 		{Actor: admin, Target: access.Object{Kind: access.Session}, Action: journal.SignIn, Result: journal.Succeeded},
 		{Actor: admin, Target: access.Object{Kind: access.Session}, Action: journal.SignOut, Result: journal.Succeeded},
 		{Target: access.Object{Kind: access.Overview}, Action: journal.ViewPage, Result: journal.Unauthenticated},
+	})
+	t.Run("Administration", func(t *testing.T) {
+		testProductionAdministration(t, base, db, client.Transport)
 	})
 }
 

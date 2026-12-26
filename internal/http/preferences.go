@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/localize"
@@ -11,7 +12,7 @@ import (
 const (
 	languageCookie = "bind_admin_language"
 	themeCookie    = "bind_admin_theme"
-	noticeCookie   = "bind_admin_preference_notice"
+	noticeCookie   = "bind_admin_notice"
 	preferenceAge  = 365 * 24 * 60 * 60
 )
 
@@ -38,10 +39,10 @@ func (h *handler) savePreferences(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(langs) == 1 && len(themes) == 0 && localize.Supported(langs[0]):
 		h.setPreferenceCookie(w, r, languageCookie, langs[0], preferenceAge)
-		h.setPreferenceCookie(w, r, noticeCookie, "language:"+section.Path, 60)
+		h.setNotice(w, r, "language", section.Path)
 	case len(themes) == 1 && len(langs) == 0 && validTheme(themes[0]):
 		h.setPreferenceCookie(w, r, themeCookie, themes[0], preferenceAge)
-		h.setPreferenceCookie(w, r, noticeCookie, "theme:"+section.Path, 60)
+		h.setNotice(w, r, "theme", section.Path)
 	default:
 		invalid(section)
 		return
@@ -86,12 +87,36 @@ func validTheme(theme string) bool {
 	return theme == "light" || theme == "dark" || theme == "system"
 }
 
-func preferenceNotice(kind string) string {
+func (h *handler) setNotice(w http.ResponseWriter, r *http.Request, kind, path string) {
+	h.setPreferenceCookie(w, r, noticeCookie, kind+":"+path, 60)
+}
+
+func (h *handler) takeNotice(w http.ResponseWriter, r *http.Request, currentPath string) string {
+	if r.Method != http.MethodGet {
+		return ""
+	}
+	kind, path, _ := strings.Cut(cookieValue(r, noticeCookie), ":")
+	if path != currentPath {
+		return ""
+	}
+	h.setPreferenceCookie(w, r, noticeCookie, "", -1)
+	return noticeMessage(kind)
+}
+
+func noticeMessage(kind string) string {
 	switch kind {
 	case "language":
 		return "LanguageSaved"
 	case "theme":
 		return "AppearanceSaved"
+	case "account-created":
+		return "AccountCreated"
+	case "role-saved":
+		return "RoleSaved"
+	case "sessions-revoked":
+		return "SessionsRevoked"
+	case "invitation-accepted":
+		return "InvitationAccepted"
 	default:
 		return ""
 	}

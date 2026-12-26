@@ -18,6 +18,7 @@ const (
 	Zones          Kind = "zones"
 	Operations     Kind = "operations"
 	Administration Kind = "administration"
+	Account        Kind = "account"
 	Session        Kind = "session"
 	Preferences    Kind = "preferences"
 	HTTP           Kind = "http"

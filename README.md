@@ -48,6 +48,15 @@ The command prompts for the password twice without echoing it on a terminal.
 When stdin is redirected, it reads the password from the first line. The command
 creates an administrator only if the database has no administrator.
 
+Open **Administration** to create a user with a password or generate an
+invitation. Share the invitation page address and code privately with the
+recipient, who chooses their own password. Each code can be used once within
+24 hours. Generating a new code replaces the previous one.
+
+Administrators can change roles and revoke all active sessions for an account.
+Role changes take effect on the next request, including in browsers that are
+already signed in. At least one active administrator must remain.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `BIND_ADMIN_AUTH_BACKEND` | `sqlite` | Storage backend for accounts and the app journal, either `sqlite` or `postgres`. |
