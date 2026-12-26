@@ -5,6 +5,8 @@ configuration, zones, and operations available to your account. The account menu
 sets the browser language and color scheme and provides sign-out.
 [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
+[Debian 13 installation and operations guide](docs/debian-installation.md)
+
 ## Quick start
 
 Install Go 1.27.5 or newer and Make. Go can fetch a compatible toolchain automatically. The templ, shadcn-templ, goi18n, and Air CLIs are pinned in `go.mod`.
