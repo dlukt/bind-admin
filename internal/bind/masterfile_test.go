@@ -173,6 +173,9 @@ other TXT "SOA default"
 		"x TLSA 3 1 1 not-hex",
 		"x 2147483648 A 192.0.2.2",
 		"$TTL 99999999999999999999w",
+		"    $TTL 300",
+		"\t$INCLUDE child.db",
+		"x TXT (\"one\" (\"two\")))",
 	} {
 		writeFile(t, path, masterApex+line+"\n")
 		_, err := b.ReadMasterFile(t.Context(), cfg.WorkDir, ZoneID{Name: "example.test."}, path)

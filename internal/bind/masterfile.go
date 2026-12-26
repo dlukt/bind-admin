@@ -243,7 +243,9 @@ func (s *masterScanner) file(ctx context.Context, name string, state masterConte
 }
 
 func (s *masterScanner) statement(ctx context.Context, state *masterContext, at Source, stmt masterStatement, words []string, parent int) error {
-	if stmt.tokens[0].start > stmt.lineStart {
+	if stmt.inheritsOwner {
+		// BIND treats an indented first token as a TTL, class or type,
+		// including when the token is spelled like a directive.
 		return s.record(*state, at, stmt, state.owner, words, false)
 	}
 

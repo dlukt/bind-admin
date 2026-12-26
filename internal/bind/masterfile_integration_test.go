@@ -38,9 +38,12 @@ $GENERATE 1-2 test-$ A 192.0.2.$
 $GENERATE 1024-1025 ${0,3,n} AAAA 2001:db8::${0,4,x}
 $GENERATE 1-2 mx-$ MX "10 mail"
 $GENERATE 1-2 txt-$ TXT "\"\$-$-$$\""
+$GENERATE 0-1 host-${-1} A 192.0.2.7
+$GENERATE 1-3 signed-$ TXT "\"${-2,3,d} ${-2,4,x} ${0,6,n}\""
 sample TYPE1 \# 4 C0000203
 tail A 192.0.2.4
 "quoted owner" TXT "label with space"
+(nested TXT ("one" ("two"))) ; outer group
 `)
 	writeFile(t, child, `$TTL 12m
 mail A 192.0.2.5
@@ -57,6 +60,7 @@ $INCLUDE leaf nested
 		changeRRset("sample.branch", dns.TypeA, 720, "192.0.2.33"),
 		changeRRset("tail.branch", dns.TypeA, 200, "192.0.2.44"),
 		changeRRset("new.branch", dns.TypeTXT, 200, `"comment ; data"`),
+		changeRRset("nested.branch", dns.TypeTXT, 720, `"changed" ("two")`),
 	)
 	if err != nil {
 		t.Fatal(err)

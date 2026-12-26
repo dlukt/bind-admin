@@ -2,6 +2,7 @@ package bind
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -116,7 +117,7 @@ func generateDigits(value int64, spec string) (string, bool) {
 	}
 	offset, err := strconv.ParseInt(fields[0], 10, 32)
 	number := value + offset
-	if err != nil || number < 0 || number > maxMasterTTL {
+	if err != nil || number < math.MinInt32 || number > math.MaxInt32 {
 		return "", false
 	}
 	width := 0
@@ -141,12 +142,21 @@ func generateDigits(value int64, spec string) (string, bool) {
 	default:
 		return "", false
 	}
-	digits := strconv.FormatInt(number, radix)
+	var digits string
+	if format == "d" {
+		digits = strconv.FormatInt(number, 10)
+	} else {
+		digits = strconv.FormatUint(uint64(uint32(number)), radix)
+	}
 	if format == "X" || format == "N" {
 		digits = strings.ToUpper(digits)
 	}
 	if format != "n" && format != "N" {
-		return strings.Repeat("0", max(0, width-len(digits))) + digits, true
+		padding := strings.Repeat("0", max(0, width-len(digits)))
+		if digits[0] == '-' {
+			return "-" + padding + digits[1:], true
+		}
+		return padding + digits, true
 	}
 
 	// Nibble labels run from least to most significant. The field width
@@ -158,6 +168,9 @@ func generateDigits(value int64, spec string) (string, bool) {
 			reversed.WriteByte('.')
 		}
 		reversed.WriteByte(digits[i])
+	}
+	if reversed.Len() < width {
+		reversed.WriteByte('.')
 	}
 	return reversed.String(), true
 }

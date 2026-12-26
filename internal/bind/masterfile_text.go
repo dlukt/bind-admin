@@ -20,11 +20,12 @@ type textSpan struct {
 // interpreted separately. Code spans stop at comments so an edit can keep the
 // comment bytes even when it replaces or removes a multiline record.
 type masterStatement struct {
-	tokens    []textSpan
-	code      []textSpan
-	lineStart int
-	nextLine  int
-	comment   bool
+	tokens        []textSpan
+	code          []textSpan
+	lineStart     int
+	nextLine      int
+	comment       bool
+	inheritsOwner bool
 }
 
 type masterLexer struct {
@@ -35,7 +36,7 @@ type masterLexer struct {
 func (l *masterLexer) next() (masterStatement, error) {
 	stmt := masterStatement{lineStart: l.pos}
 	code := textSpan{start: -1}
-	inParens := false
+	depth := 0
 	flushCode := func() {
 		if code.start >= 0 {
 			stmt.code = append(stmt.code, code)
@@ -59,7 +60,7 @@ func (l *masterLexer) next() (masterStatement, error) {
 			continue
 		case '\n':
 			l.pos++
-			if inParens {
+			if depth > 0 {
 				continue
 			}
 			if len(stmt.tokens) > 0 {
@@ -67,24 +68,25 @@ func (l *masterLexer) next() (masterStatement, error) {
 				stmt.nextLine = l.pos
 				return stmt, nil
 			}
-			stmt.lineStart = l.pos
-			stmt.comment = false
+			stmt = masterStatement{lineStart: l.pos}
+			code.start = -1
 			continue
 		case '(':
-			if inParens || len(stmt.tokens) == 0 {
-				return stmt, errMasterParentheses
-			}
-			inParens = true
+			depth++
 			l.pos++
 		case ')':
-			if !inParens {
+			if depth == 0 {
 				return stmt, errMasterParentheses
 			}
-			inParens = false
+			depth--
 			l.pos++
 		default:
 			if err := l.word(); err != nil {
 				return stmt, err
+			}
+			if len(stmt.tokens) == 0 {
+				first := l.text[stmt.lineStart]
+				stmt.inheritsOwner = first == ' ' || first == '\t'
 			}
 			stmt.tokens = append(stmt.tokens, textSpan{start, l.pos})
 		}
@@ -93,7 +95,7 @@ func (l *masterLexer) next() (masterStatement, error) {
 		}
 		code.end = l.pos
 	}
-	if inParens {
+	if depth > 0 {
 		return stmt, errMasterParentheses
 	}
 	flushCode()

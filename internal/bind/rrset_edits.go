@@ -288,7 +288,7 @@ func recordReplacements(text string, old masterRecord, next dns.RR) []masterRepl
 	}
 
 	headerAt := 0
-	if stmt.tokens[0].start == stmt.lineStart {
+	if !stmt.inheritsOwner {
 		headerAt++
 	}
 	rdataAt := headerAt + old.header.rdataAt
