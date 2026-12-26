@@ -50,8 +50,8 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 }
 
 func (h *handler) serviceLoadErrors(r *http.Request) ([]pages.LoadErrorRow, string) {
-	events, err := h.bind.RecentZoneEvents(r.Context())
-	if err != nil || len(events) == 0 {
+	log, err := h.bind.ReadStatusLog(r.Context())
+	if err != nil || len(log) == 0 {
 		return nil, statusLogProblem(err)
 	}
 	inventory, problem := h.bindInventory(r)
@@ -59,7 +59,7 @@ func (h *handler) serviceLoadErrors(r *http.Request) ([]pages.LoadErrorRow, stri
 		return nil, problem.Message
 	}
 	var rows []pages.LoadErrorRow
-	for id, event := range events {
+	for id, event := range log.ZoneEvents(inventory) {
 		if event.LoadError.Reason == "" || !h.readBindObject(r, access.Zones, id.GrantID()) {
 			continue
 		}

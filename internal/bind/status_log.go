@@ -29,10 +29,18 @@ type ZoneEvents struct {
 	Transfer  ZoneTransfer
 }
 
-// RecentZoneEvents reads the end of one operator-approved named log. It returns
+type statusLogRecord struct {
+	target string
+	event  ZoneEvents
+}
+
+// StatusLog is a bounded snapshot of recognized events from the configured log.
+type StatusLog []statusLogRecord
+
+// ReadStatusLog reads the end of one operator-approved named log. It returns
 // only recognized event types and scalar values. Paths, remote addresses, key
 // names and arbitrary diagnostic text remain in the original log.
-func (b *Instance) RecentZoneEvents(ctx context.Context) (map[ZoneID]ZoneEvents, error) {
+func (b *Instance) ReadStatusLog(ctx context.Context) (StatusLog, error) {
 	if b.cfg.StatusLog == "" {
 		return nil, ErrNoStatusLog
 	}
@@ -60,19 +68,45 @@ func (b *Instance) RecentZoneEvents(ctx context.Context) (map[ZoneID]ZoneEvents,
 	} else {
 		text = ""
 	}
-	events := make(map[ZoneID]ZoneEvents)
+	var records StatusLog
 	position := 0
 	for line := range strings.SplitSeq(text, "\n") {
-		position++
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		readStatusEvent(events, strings.TrimSuffix(line, "\r"), position)
+		position++
+		target, event := parseStatusEvent(strings.TrimSuffix(line, "\r"))
+		if target != "" && len(target) <= 2048 {
+			event.LoadError.Position = position
+			records = append(records, statusLogRecord{target: target, event: event})
+		}
 	}
-	return events, nil
+	return records, nil
 }
 
-func readStatusEvent(events map[ZoneID]ZoneEvents, line string, position int) {
+// ZoneEvents assigns events to declarations in the full inventory. It omits
+// unrecognized or ambiguous labels before the caller applies object grants.
+func (log StatusLog) ZoneEvents(inventory *Inventory) map[ZoneID]ZoneEvents {
+	events := make(map[ZoneID]ZoneEvents)
+	for _, record := range log {
+		id, found := inventory.statusLogZone(record.target)
+		if !found {
+			continue
+		}
+		entry := events[id]
+		load := record.event.LoadError
+		if load.Reason != "" && (load.Reason != "Failed" || load.Time != entry.LoadError.Time || entry.LoadError.Reason == "") {
+			entry.LoadError = load
+		}
+		if transfer := record.event.Transfer; transfer.Failed || transfer.Serial != nil {
+			entry.Transfer = transfer
+		}
+		events[id] = entry
+	}
+	return events
+}
+
+func parseStatusEvent(line string) (string, ZoneEvents) {
 	at, event := logTimestamp(line)
 	for _, prefix := range []string{"zoneload: ", "xfer-in: "} {
 		event = strings.TrimPrefix(event, prefix)
@@ -81,8 +115,7 @@ func readStatusEvent(events map[ZoneID]ZoneEvents, line string, position int) {
 		event = strings.TrimPrefix(event, prefix)
 	}
 	if fields, ok := strings.CutPrefix(event, "zone "); ok {
-		readZoneLogEvent(events, at, fields, position)
-		return
+		return parseZoneLogEvent(at, fields)
 	}
 
 	// BIND can prefix incoming transfer events with a pointer value.
@@ -92,36 +125,28 @@ func readStatusEvent(events map[ZoneID]ZoneEvents, line string, position int) {
 	if fields, ok := strings.CutPrefix(event, "transfer of '"); ok {
 		target, detail, found := strings.Cut(fields, "' from ")
 		_, result, tagged := strings.Cut(detail, ": Transfer status: ")
-		id, valid := logZoneID(target)
-		if found && tagged && valid && result != "success" && result != "up to date" {
-			entry := events[id]
-			entry.Transfer = ZoneTransfer{Time: at, Failed: true}
-			events[id] = entry
+		if found && tagged && result != "success" && result != "up to date" {
+			return target, ZoneEvents{Transfer: ZoneTransfer{Time: at, Failed: true}}
 		}
 	}
+	return "", ZoneEvents{}
 }
 
-func readZoneLogEvent(events map[ZoneID]ZoneEvents, at, fields string, position int) {
+func parseZoneLogEvent(at, fields string) (string, ZoneEvents) {
 	target, detail, found := strings.Cut(fields, ": ")
-	id, valid := logZoneID(target)
-	if !found || !valid {
-		return
+	if !found {
+		return "", ZoneEvents{}
 	}
-	entry := events[id]
 	if result, ok := strings.CutPrefix(detail, "transferred serial "); ok {
 		serial, _, _ := strings.Cut(result, ":")
 		if parsed := statusNumber(serial); parsed != nil {
-			entry.Transfer = ZoneTransfer{Time: at, Serial: parsed}
-			events[id] = entry
+			return target, ZoneEvents{Transfer: ZoneTransfer{Time: at, Serial: parsed}}
 		}
-		return
 	}
-	reason := loadErrorReason(detail)
-	if reason == "" || (reason == "Failed" && entry.LoadError.Time == at && entry.LoadError.Reason != "") {
-		return
+	if reason := loadErrorReason(detail); reason != "" {
+		return target, ZoneEvents{LoadError: ZoneLoadError{Time: at, Reason: reason}}
 	}
-	entry.LoadError = ZoneLoadError{Time: at, Reason: reason, Position: position}
-	events[id] = entry
+	return "", ZoneEvents{}
 }
 
 func loadErrorReason(detail string) string {
@@ -150,15 +175,37 @@ func loadErrorReason(detail string) string {
 	}
 }
 
-func logZoneID(value string) (ZoneID, bool) {
-	value = strings.TrimSuffix(strings.TrimSuffix(value, " (signed)"), " (unsigned)")
-	name, rest, ok := strings.Cut(value, "/")
-	if !ok || name == "" || rest == "" {
-		return ZoneID{}, false
+func (i *Inventory) statusLogZone(label string) (ZoneID, bool) {
+	labels := []string{label}
+	for _, suffix := range []string{" (signed)", " (unsigned)"} {
+		if without, ok := strings.CutSuffix(label, suffix); ok {
+			labels = append(labels, without)
+		}
 	}
-	class, view, _ := strings.Cut(rest, "/")
-	id, err := NewZoneID(view, class, name)
-	return id, err == nil
+	var match ZoneID
+	for _, value := range labels {
+		var offset int
+		// The logger uses slashes to delimit the name, class and view. A
+		// slash can also occur in the DNS name or view. Compare the possible
+		// interpretations to all declarations, including ungranted ones.
+		for index := strings.IndexByte(value, '/'); index >= 0; index = strings.IndexByte(value[offset:], '/') {
+			offset += index + 1
+			name := value[:offset-1]
+			class, view, _ := strings.Cut(value[offset:], "/")
+			if class == "" {
+				continue
+			}
+			id, err := NewZoneID(view, class, name)
+			if err != nil || len(i.zones[id]) == 0 {
+				continue
+			}
+			if len(i.zones[id]) > 1 || (match != (ZoneID{}) && match != id) {
+				return ZoneID{}, false
+			}
+			match = id
+		}
+	}
+	return match, match != (ZoneID{})
 }
 
 func logTimestamp(line string) (string, string) {

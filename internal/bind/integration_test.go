@@ -123,7 +123,7 @@ func TestIsolatedBind(t *testing.T) {
 			t.Fatalf("isolated zone status in %s = %+v, %v", view, runtime, err)
 		}
 	}
-	if events, err := instance.RecentZoneEvents(t.Context()); err != nil || len(events) != 0 {
+	if events, err := instance.ReadStatusLog(t.Context()); err != nil || len(events) != 0 {
 		t.Fatalf("unexpected status events for healthy zones = %+v, %v", events, err)
 	}
 

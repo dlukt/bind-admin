@@ -166,8 +166,8 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 		data.LogProblem = "BindLogAmbiguous"
 		return data
 	}
-	events, err := h.bind.RecentZoneEvents(r.Context())
-	data.Events = events[live.ID]
+	log, err := h.bind.ReadStatusLog(r.Context())
+	data.Events = log.ZoneEvents(inventory)[live.ID]
 	data.LogProblem = statusLogProblem(err)
 	return data
 }
