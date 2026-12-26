@@ -28,11 +28,22 @@ type DraftApplication struct {
 	TransactionID string
 	Validation    DraftValidation
 	Conflict      *DraftPreview
+	Activation    *DraftActivation
 }
 
 // ApplyDraft checks and installs the candidate while holding the instance lock.
 // A stale draft returns a new preview when the requested edits still apply.
 func (b *Instance) ApplyDraft(ctx context.Context, draft *Draft) (DraftApplication, error) {
+	return b.applyDraft(ctx, draft, false)
+}
+
+// ActivateDraft applies a checked draft through file installation and live
+// verification. It holds the instance lock through activation and recovery.
+func (b *Instance) ActivateDraft(ctx context.Context, draft *Draft) (DraftApplication, error) {
+	return b.applyDraft(ctx, draft, true)
+}
+
+func (b *Instance) applyDraft(ctx context.Context, draft *Draft, activate bool) (DraftApplication, error) {
 	var result DraftApplication
 	if draft == nil || draft.unit != b.cfg.Unit {
 		return result, ErrDraftChange
@@ -48,7 +59,7 @@ func (b *Instance) ApplyDraft(ctx context.Context, draft *Draft) (DraftApplicati
 	}
 	defer lock.Close()
 
-	result, err = b.applyDraftLocked(ctx, state, draft)
+	result, err = b.applyDraftLocked(ctx, state, draft, activate)
 	if result.TransactionID != "" || !errors.Is(err, ErrDraftConflict) {
 		return result, err
 	}
@@ -64,7 +75,7 @@ func (b *Instance) ApplyDraft(ctx context.Context, draft *Draft) (DraftApplicati
 	return result, errors.Join(err, proposalErr)
 }
 
-func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *Draft) (result DraftApplication, err error) {
+func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *Draft, activate bool) (result DraftApplication, err error) {
 	pending, err := readPendingFileTransaction(state)
 	if err != nil {
 		return result, errors.Join(ErrFileTransactionPending, err)
@@ -89,7 +100,14 @@ func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *
 	if !result.Validation.Passed() {
 		return result, ErrDraftValidation
 	}
-	tx, err := b.prepareFileTransaction(ctx, state, draft)
+	var activation *draftActivationPlan
+	if activate {
+		activation, err = b.planDraftActivation(ctx, draft)
+		if err != nil {
+			return result, err
+		}
+	}
+	tx, err := b.prepareFileTransaction(ctx, state, draft, activation)
 	if err != nil {
 		return result, err
 	}
@@ -102,12 +120,16 @@ func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *
 	}
 	changed, err := b.installDraftFiles(ctx, draft, tx)
 	cleanupErr := tx.removeStages()
+	if activate && changed {
+		result.Activation, err = b.activateInstalledDraft(ctx, state, &tx.record, errors.Join(err, cleanupErr))
+		return result, err
+	}
 	if cleanupErr != nil || (changed && err != nil) {
 		return result, errors.Join(ErrFileTransactionPending, err, cleanupErr)
 	}
 	// Archiving a successful operation or an untouched attempt clears the
 	// pending slot atomically. Keep the protected copies for recovery.
-	if archiveErr := tx.archive(state); archiveErr != nil {
+	if archiveErr := archiveFileTransaction(state, tx.record.ID); archiveErr != nil {
 		return result, errors.Join(ErrFileTransactionPending, err, archiveErr)
 	}
 	if err != nil {
@@ -156,13 +178,13 @@ type draftFileTarget struct {
 	original  *transactionBackup
 }
 
-func (b *Instance) prepareFileTransaction(ctx context.Context, state *os.Root, draft *Draft) (*preparedFileTransaction, error) {
+func (b *Instance) prepareFileTransaction(ctx context.Context, state *os.Root, draft *Draft, activation *draftActivationPlan) (*preparedFileTransaction, error) {
 	id := "tx-" + rand.Text()
 	preparing := ".prepare-" + id
 	if err := state.Mkdir(preparing, 0o700); err != nil {
 		return nil, err
 	}
-	tx := &preparedFileTransaction{record: FileTransaction{Version: transactionVersion, ID: id}}
+	tx := &preparedFileTransaction{record: FileTransaction{Version: transactionVersion, ID: id, Activation: activation}}
 	published := false
 	defer func() {
 		if !published {
@@ -241,8 +263,8 @@ func (b *Instance) prepareFileTransaction(ctx context.Context, state *os.Root, d
 	return tx, nil
 }
 
-func (tx *preparedFileTransaction) archive(state *os.Root) error {
-	if err := state.Rename(pendingTransaction, tx.record.ID); err != nil {
+func archiveFileTransaction(state *os.Root, id string) error {
+	if err := state.Rename(pendingTransaction, id); err != nil {
 		return err
 	}
 	return syncDirectory(state)
@@ -278,6 +300,16 @@ func (b *Instance) installDraftFiles(ctx context.Context, draft *Draft, tx *prep
 	}
 	if err := b.verifyDraftSerials(ctx, draft); err != nil {
 		return false, err
+	}
+	// A previously unrelated master can now consume an edited include.
+	// Recompute the dependencies before publishing any file.
+	if err := verifyDraftDependencies(ctx, b, draft); err != nil {
+		return false, err
+	}
+	if tx.record.Activation != nil {
+		if err := b.verifyActivationInputs(ctx, tx.record.Activation); err != nil {
+			return false, draftBaseError(err)
+		}
 	}
 	// Once installation starts, finish the disk operation even if the
 	// caller disconnects. Disk failures leave the recovery record open.
@@ -385,8 +417,7 @@ func (b *Instance) replaceDraftFile(target *draftFileTarget) (bool, error) {
 			return false, err
 		}
 		original := target.original.Metadata
-		if metadata.Mode != original.Mode || metadata.UID != original.UID ||
-			metadata.GID != original.GID || !slices.Equal(metadata.ACL, original.ACL) {
+		if !metadata.matches(original) {
 			return false, ErrDraftConflict
 		}
 		if err := target.directory.Rename(target.stage, name); err != nil {

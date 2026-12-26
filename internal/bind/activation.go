@@ -1,0 +1,246 @@
+package bind
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/dlukt/namedzone"
+	"github.com/miekg/dns"
+)
+
+var (
+	ErrDraftActivation = errors.New("BIND draft activation failed")
+	ErrDraftLiveState  = errors.New("the running zone did not reach the expected state")
+	ErrDraftRecovery   = errors.New("BIND draft requires manual recovery")
+)
+
+const (
+	activationTimeout      = 30 * time.Second
+	activationProbeTimeout = 5 * time.Second
+	activationProbeDelay   = 100 * time.Millisecond
+)
+
+// DraftActivation reports file installation separately from RNDC and DNS
+// observations. A failed operation may still have published candidate data.
+type DraftActivation struct {
+	Outcome   string
+	FileState string
+	Before    []DraftZoneObservation
+	Attempted []DraftZoneObservation
+	Restored  []DraftZoneObservation
+	Failure   *DraftActivationError
+	Recovery  *DraftRecovery
+}
+
+type DraftZoneObservation struct {
+	Zone         ZoneID
+	ControlState string
+	LoadedSerial *uint32
+	DNSSerial    *uint32
+	DNSVerified  bool
+}
+
+// DraftActivationError identifies a failed operation without including raw
+// RNDC or DNS output in the displayed error.
+type DraftActivationError struct {
+	Operation string
+	Zone      ZoneID
+	Path      string
+	Err       error
+}
+
+func (e *DraftActivationError) Error() string {
+	return "BIND activation operation failed: " + e.Operation
+}
+func (e *DraftActivationError) Unwrap() error { return e.Err }
+
+func (b *Instance) observeDraftZone(ctx context.Context, id ZoneID) (DraftZoneObservation, error) {
+	observation := DraftZoneObservation{Zone: id, ControlState: "unknown"}
+	status, err := b.ZoneStatus(ctx, Zone{ID: id, Zone: namedzone.Zone{Type: namedzone.ZonePrimary}})
+	switch {
+	case err == nil:
+		observation.ControlState = "loaded"
+		observation.LoadedSerial = new(status.Serial)
+	case errors.Is(err, errZoneAbsent):
+		observation.ControlState = "absent"
+	case errors.Is(err, errZoneNotLoaded):
+		observation.ControlState = "unloaded"
+	default:
+		return observation, err
+	}
+	return observation, nil
+}
+
+func (b *Instance) runDraftActivation(ctx context.Context, reconfigure bool, reload []ZoneID, zones []draftActivationZone) ([]DraftZoneObservation, error) {
+	if reconfigure {
+		if _, err := b.runRNDC(ctx, "reconfig"); err != nil {
+			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
+		}
+		if err := b.waitReconfigure(ctx, true); err != nil {
+			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
+		}
+	}
+	for _, id := range reload {
+		args, err := rndcZoneArguments(id)
+		if err == nil {
+			_, err = b.runRNDC(ctx, append([]string{"reload"}, args...)...)
+		}
+		if err != nil {
+			return nil, &DraftActivationError{Operation: "reload", Zone: id, Err: err}
+		}
+	}
+	probe, cancel := context.WithTimeout(ctx, activationProbeTimeout)
+	defer cancel()
+	var previous []DraftZoneObservation
+	var previousErr error
+	for {
+		observations, err := b.checkDraftActivation(probe, zones)
+		if err == nil {
+			return observations, nil
+		}
+		if probe.Err() != nil && previous != nil {
+			return previous, previousErr
+		}
+		if !waitActivationProbe(probe) {
+			return observations, err
+		}
+		previous, previousErr = observations, err
+	}
+}
+
+func (b *Instance) waitReconfigure(ctx context.Context, checkFailure bool) error {
+	probe, cancel := context.WithTimeout(ctx, activationProbeTimeout)
+	defer cancel()
+	for {
+		status, err := b.ServiceStatus(probe)
+		if err != nil {
+			return err
+		}
+		if !status.ReloadInProgress {
+			if checkFailure && status.ReloadFailed {
+				return ErrDraftLiveState
+			}
+			return nil
+		}
+		if !waitActivationProbe(probe) {
+			return probe.Err()
+		}
+	}
+}
+
+func waitActivationProbe(ctx context.Context) bool {
+	timer := time.NewTimer(activationProbeDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActivationZone) ([]DraftZoneObservation, error) {
+	observations := make([]DraftZoneObservation, 0, len(zones))
+	var failure error
+	for _, zone := range zones {
+		observation, err := b.observeDraftZone(ctx, zone.ID)
+		if err == nil {
+			err = verifyDraftControl(observation, zone.After)
+		}
+		if err != nil && failure == nil {
+			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
+		}
+		observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
+		observation.DNSVerified = err == nil
+		if err != nil && failure == nil {
+			failure = &DraftActivationError{Operation: "dns", Zone: zone.ID, Err: err}
+		}
+		observations = append(observations, observation)
+	}
+	return observations, failure
+}
+
+func verifyDraftControl(observation DraftZoneObservation, expected *activationZoneImage) error {
+	if expected == nil {
+		if observation.ControlState == "absent" {
+			return nil
+		}
+	} else if expected.SOA != nil && observation.LoadedSerial != nil && *observation.LoadedSerial == expected.SOA.Serial {
+		return nil
+	}
+	return ErrDraftLiveState
+}
+
+func (b *Instance) verifyDraftDNS(ctx context.Context, id ZoneID, expected *activationZoneImage) (*uint32, error) {
+	target, err := b.dnsViewTarget(id)
+	if err != nil {
+		return nil, err
+	}
+	class, ok := masterClass(id.Class)
+	if !ok {
+		return nil, ErrZoneStatusTarget
+	}
+	message, err := queryView(ctx, target, class, id.Name, dns.TypeSOA)
+	if err != nil {
+		return nil, err
+	}
+	var serial *uint32
+	apices := matchingAnswer(message, id.Name, class, dns.TypeSOA)
+	if message.Authoritative && len(apices) == 1 {
+		serial = new(apices[0].(*dns.SOA).Serial)
+	}
+	if expected == nil {
+		switch message.Rcode {
+		case dns.RcodeSuccess, dns.RcodeNameError, dns.RcodeRefused, dns.RcodeNotAuth:
+			if serial == nil {
+				return nil, nil
+			}
+		}
+		return serial, ErrDraftDNSAnswer
+	}
+	if expected.SOA == nil || message.Rcode != dns.RcodeSuccess || serial == nil ||
+		!dns.IsDuplicate(expected.SOA, apices[0]) {
+		return serial, ErrDraftDNSAnswer
+	}
+	if witness := expected.Witness; witness != nil {
+		return serial, verifyDNSWitness(ctx, target, class, witness)
+	}
+	return serial, nil
+}
+
+func verifyDNSWitness(ctx context.Context, target DNSViewTarget, class uint16, expected *activationRRset) error {
+	message, err := queryView(ctx, target, class, expected.Owner, expected.Type)
+	if err != nil {
+		return err
+	}
+	answers := matchingAnswer(message, expected.Owner, class, expected.Type)
+	if !message.Authoritative || len(answers) != len(expected.Records) {
+		return ErrDraftDNSAnswer
+	}
+	if len(expected.Records) == 0 && message.Rcode == dns.RcodeNameError {
+		return nil
+	}
+	if message.Rcode != dns.RcodeSuccess {
+		return ErrDraftDNSAnswer
+	}
+	for _, record := range expected.Records {
+		want, err := dns.NewRR(record)
+		if err != nil {
+			return ErrDraftDNSAnswer
+		}
+		found := false
+		for i, answer := range answers {
+			if dns.IsDuplicate(want, answer) && want.Header().Ttl == answer.Header().Ttl {
+				answers[i] = answers[len(answers)-1]
+				answers = answers[:len(answers)-1]
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ErrDraftDNSAnswer
+		}
+	}
+	return nil
+}

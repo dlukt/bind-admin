@@ -3,6 +3,7 @@ package bind
 import (
 	"errors"
 	"os"
+	"slices"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -15,6 +16,10 @@ type fileMetadata struct {
 	GID  int         `json:"gid"`
 	Mode os.FileMode `json:"mode"`
 	ACL  []byte      `json:"acl,omitempty"`
+}
+
+func (m fileMetadata) matches(other fileMetadata) bool {
+	return m.Mode == other.Mode && m.UID == other.UID && m.GID == other.GID && slices.Equal(m.ACL, other.ACL)
 }
 
 func inspectFileMetadata(file *os.File, info os.FileInfo) (fileMetadata, error) {

@@ -15,6 +15,7 @@ var (
 	ErrStatusOutput      = errors.New("unrecognized BIND status response")
 	ErrZoneStatusTarget  = errors.New("BIND does not provide status for this zone target")
 	errZoneNotLoaded     = errors.New("the running instance has no loaded zone for this target")
+	errZoneAbsent        = errors.New("the running instance has no zone declaration for this target")
 	ErrZoneStatusChanged = errors.New("the running zone differs from the configuration")
 )
 
@@ -85,36 +86,46 @@ type ZoneStatus struct {
 // independently authorize both the requested declaration and any in-view source.
 func (b *Instance) ZoneStatus(ctx context.Context, zone Zone) (ZoneStatus, error) {
 	id := zone.ID
-	canonical, err := NewZoneID(id.View, id.Class, id.Name)
-	if err != nil || id != canonical || !validPath(id.Name) || strings.ContainsAny(id.Name, " \t") {
-		return ZoneStatus{}, ErrZoneStatusTarget
+	args, err := rndcZoneArguments(id)
+	if err != nil {
+		return ZoneStatus{}, err
 	}
-	view, ok := statusViewArgument(id.View)
-	if !ok {
-		return ZoneStatus{}, ErrZoneStatusTarget
-	}
-	name := id.Name
 	switch zone.Type {
 	case namedzone.ZoneRedirect:
-		if name != "." {
+		if id.Name != "." {
 			return ZoneStatus{}, ErrZoneStatusTarget
 		}
-		name = "-redirect"
+		args[0] = "-redirect"
 	case namedzone.ZonePrimary, namedzone.ZoneSecondary, namedzone.ZoneMirror, namedzone.ZoneStub:
 	default:
 		return ZoneStatus{}, ErrZoneStatusTarget
 	}
-	output, err := b.captureRNDC(ctx, "zonestatus", name, id.Class, view)
+	output, err := b.captureRNDC(ctx, append([]string{"zonestatus"}, args...)...)
 	if err != nil {
 		line, _, _ := strings.Cut(output.stderr, "\n")
 		switch line {
-		case "rndc: 'zonestatus' failed: not found", "rndc: 'zonestatus' failed: zone not loaded":
+		case "rndc: 'zonestatus' failed: not found":
+			return ZoneStatus{}, errors.Join(errZoneNotLoaded, errZoneAbsent)
+		case "rndc: 'zonestatus' failed: zone not loaded":
 			return ZoneStatus{}, errZoneNotLoaded
 		default:
 			return ZoneStatus{}, err
 		}
 	}
 	return readZoneStatus(output.stdout, zone)
+}
+
+func rndcZoneArguments(id ZoneID) ([]string, error) {
+	canonical, err := NewZoneID(id.View, id.Class, id.Name)
+	if err != nil || id != canonical || !validPath(id.Name) || strings.ContainsFunc(id.Name, unicode.IsSpace) ||
+		strings.ContainsRune(id.Name, '"') {
+		return nil, ErrZoneStatusTarget
+	}
+	view, ok := statusViewArgument(id.View)
+	if !ok {
+		return nil, ErrZoneStatusTarget
+	}
+	return []string{id.Name, id.Class, view}, nil
 }
 
 func statusViewArgument(view string) (string, bool) {

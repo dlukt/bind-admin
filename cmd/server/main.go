@@ -73,11 +73,19 @@ func run(getenv func(string) string, ready io.Writer) error {
 	defer history.Close()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	pending, err := cfg.BIND.PendingFileTransaction()
-	if err != nil {
+	recovery, stopRecovery := context.WithTimeout(context.Background(), 30*time.Second)
+	recovered, err := cfg.BIND.RecoverDraftActivation(recovery)
+	stopRecovery()
+	switch {
+	case err != nil && recovered.Activation != nil:
+		logger.Warn("BIND file transaction needs recovery", "unit", bindConfig.Unit, "transaction", recovered.TransactionID,
+			"files", recovered.Activation.FileState, "live", recovered.Activation.Attempted,
+			"steps", recovered.Activation.Recovery, "error", err)
+	case err != nil:
 		logger.Error("BIND file transaction state unavailable", "unit", bindConfig.Unit, "error", err)
-	} else if pending != nil {
-		logger.Warn("BIND file transaction needs recovery", "unit", bindConfig.Unit, "transaction", pending.ID)
+	case recovered.Activation != nil:
+		logger.Info("BIND file transaction restored", "unit", bindConfig.Unit, "transaction", recovered.TransactionID,
+			"files", recovered.Activation.FileState, "live", recovered.Activation.Restored)
 	}
 	handler, err := apphttp.NewHandler(cfg, store, history.Recorder(logger), history.Search)
 	if err != nil {

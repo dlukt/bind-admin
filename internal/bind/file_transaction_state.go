@@ -21,11 +21,12 @@ const (
 
 // FileTransaction is the recovery record from before the first live rename.
 // The listed digests distinguish original and installed files even if the
-// process stopped immediately after a rename.
+// process stopped immediately after a rename. The manifest is for server use.
 type FileTransaction struct {
-	Version int               `json:"version"`
-	ID      string            `json:"id"`
-	Files   []transactionFile `json:"files"`
+	Version    int                  `json:"version"`
+	ID         string               `json:"id"`
+	Files      []transactionFile    `json:"files"`
+	Activation *draftActivationPlan `json:"activation,omitempty"`
 }
 
 type transactionFile struct {
