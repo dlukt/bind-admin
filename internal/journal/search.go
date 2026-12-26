@@ -14,6 +14,7 @@ import (
 
 	"github.com/deicod/auth/core"
 	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/appconfig"
 	"github.com/google/uuid"
 )
 
@@ -169,7 +170,12 @@ func (row storedEvent) entry() Entry {
 		validID = filepath.IsAbs(row.TargetID) && filepath.Clean(row.TargetID) == row.TargetID
 	case access.Zones:
 		validID = zoneID(row.TargetID)
-	case access.Overview, access.Operations, access.Administration, access.Journal, access.Session, access.Preferences, access.HTTP:
+	case access.Operations:
+		switch entry.Action {
+		case StartService, StopService, RestartService:
+			validID = appconfig.ValidServiceUnit(row.TargetID)
+		}
+	case access.Overview, access.Administration, access.Journal, access.Session, access.Preferences, access.HTTP:
 	default:
 		entry.Target.Kind, entry.TargetMasked = "", true
 	}

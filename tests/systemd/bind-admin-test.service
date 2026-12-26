@@ -1,0 +1,7 @@
+[Unit]
+Description=Disposable BIND Admin service control test
+
+[Service]
+Type=exec
+User=bind-admin
+ExecStart=/usr/bin/sleep infinity

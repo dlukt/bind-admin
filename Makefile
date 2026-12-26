@@ -1,4 +1,4 @@
-.PHONY: init dev dev-watch build test test-e2e test-bind generate generate-sql fmt tidy css component
+.PHONY: init dev dev-watch build test test-e2e test-bind test-systemd generate generate-sql fmt tidy css component
 
 .DEFAULT_GOAL := test
 
@@ -60,6 +60,18 @@ test-bind:
 		--cap-drop ALL --security-opt no-new-privileges \
 		--mount "type=bind,source=$$scratch/bind.test,target=/opt/bind-test/bind.test,readonly" \
 		--env "BIND_TEST_VARIANT=$(BIND_TEST_VARIANT)" "bind-admin-bind-test:$(BIND_TEST_VARIANT)"
+
+# Exercise the operations routes against a disposable systemd system manager.
+test-systemd:
+	docker build -t bind-admin-systemd-test:trixie tests/systemd
+	@set -e; scratch=$$(mktemp -d); container=; \
+		trap 'if [ -n "$$container" ]; then docker rm -f "$$container" >/dev/null; fi; rm -rf "$$scratch"' EXIT; \
+		GOOS=linux CGO_ENABLED=0 go test -c -tags systemdintegration -o "$$scratch/systemd.test" ./internal/http; \
+		container=$$(docker run --rm --detach --hostname localhost --network none --cgroupns private \
+			--cap-add SYS_ADMIN --tmpfs /run --tmpfs /tmp \
+			--mount "type=bind,source=$$scratch/systemd.test,target=/opt/systemd-test/systemd.test,readonly" \
+			bind-admin-systemd-test:trixie); \
+		docker exec "$$container" /opt/systemd-test/smoke.sh
 
 # Rebuild Tailwind utilities into the served stylesheet.
 # Not part of make test. The committed assets/css/ui.css is what the binary embeds.

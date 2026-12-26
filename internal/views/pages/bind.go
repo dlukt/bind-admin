@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dlukt/bind-admin/components/button"
 	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/localize"
 )
@@ -29,6 +30,7 @@ type ServiceData struct {
 	ShowLoadErrors bool
 	LogProblem     string
 	LoadErrors     []LoadErrorRow
+	Systemd        *bind.SystemdStatus
 }
 
 type LoadErrorRow struct {
@@ -112,4 +114,20 @@ func bindTime(locale localize.Locale, at time.Time) string {
 		return at.Format("02.01.2006 15:04:05 UTC")
 	}
 	return at.Format("2006-01-02 15:04:05 UTC")
+}
+
+func systemdButtonVariant(action bind.ServiceAction) button.Variant {
+	if action == bind.StopService || action == bind.RestartService {
+		return button.VariantDestructive
+	}
+	return button.VariantDefault
+}
+
+func sharedSystemdProblem(checks []bind.SystemdActionStatus) bind.SystemdProblem {
+	for _, check := range checks[1:] {
+		if check.Problem != checks[0].Problem {
+			return ""
+		}
+	}
+	return checks[0].Problem
 }

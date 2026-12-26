@@ -510,7 +510,7 @@ func (d *draftBuilder) masterDependents(ctx context.Context, affected map[ZoneID
 			continue
 		}
 		master, err := d.readMaster(ctx, zone.ID, path.absolute(), "", "")
-		if errors.Is(err, ErrDraftLimit) {
+		if errors.Is(err, ErrDraftLimit) || errors.Is(err, ErrMasterLimit) {
 			return nil, err
 		}
 		if err != nil {

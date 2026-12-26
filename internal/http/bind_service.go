@@ -23,6 +23,13 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 	}
 	if h.bind != nil {
 		var tasks sync.WaitGroup
+		if page.Section.Path == layouts.OperationsPath {
+			canOperate := h.grants.Allows(requestIdentity(r).user, access.Rule{Permission: access.Operate, Object: h.systemdTarget()})
+			tasks.Go(func() {
+				observed := h.bind.SystemdStatus(r.Context(), canOperate)
+				data.Systemd = &observed
+			})
+		}
 		tasks.Go(func() {
 			version, err := h.bind.Version(r.Context())
 			data.Version = version
@@ -43,9 +50,12 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 		tasks.Wait()
 	} else {
 		data.LogProblem = "BindLogNotConfigured"
+		if page.Section.Path == layouts.OperationsPath {
+			data.Systemd = &bind.SystemdStatus{Problem: bind.SystemdUnavailable}
+		}
 	}
 	h.bindResponse(w, r, page, status, page.Section.Path, datastar.Element{
-		ID: pages.ServiceStatusID, Component: pages.ServiceStatus(page.Locale, data),
+		ID: pages.ServiceStatusID, Component: pages.ServiceStatus(page.Locale, data, page.CSRF),
 	}, func(page layouts.ApplicationPage) templ.Component { return pages.BindService(page, data) })
 }
 

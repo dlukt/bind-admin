@@ -211,9 +211,8 @@ view "outside" { zone "example.test" { type primary; file "outside.db"; }; };
 	}
 	b := openInstance(t, cfg)
 	id := ZoneID{View: "inside", Class: "IN", Name: "example.test."}
-	draft, err := b.ProposeDraft(t.Context(), DraftChange{
-		Zone: id, RRsets: []RRsetChange{changeRRset("common", dns.TypeA, 300, "192.0.2.4")},
-	})
+	change := DraftChange{Zone: id, RRsets: []RRsetChange{changeRRset("common", dns.TypeA, 300, "192.0.2.4")}}
+	draft, err := b.ProposeDraft(t.Context(), change)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,4 +225,13 @@ view "outside" { zone "example.test" { type primary; file "outside.db"; }; };
 	if len(draft.BaseRevisions()) != 5 {
 		t.Fatal("draft did not capture the other zone's source and include revisions")
 	}
+
+	t.Run("expansion limit", func(t *testing.T) {
+		writeFile(t, filepath.Join(cfg.WorkDir, "outside.db"), masterApex+
+			"$GENERATE 1-250001 generated-$ A 192.0.2.1\n"+`$INCLUDE "outer.db"`+"\n")
+		draft, err := b.ProposeDraft(t.Context(), change)
+		if draft != nil || !errors.Is(err, ErrMasterLimit) {
+			t.Fatalf("draft accepted an incomplete dependency scan: draft=%t, err=%v", draft != nil, err)
+		}
+	})
 }

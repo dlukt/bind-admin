@@ -142,7 +142,7 @@ func (cfg Config) resolved() (Config, error) {
 			}
 		}
 	}
-	if len(cfg.Unit) > 255 || strings.HasPrefix(cfg.Unit, "-") || !serviceUnit.MatchString(cfg.Unit) {
+	if !appconfig.ValidServiceUnit(cfg.Unit) {
 		return Config{}, fmt.Errorf("BIND_UNIT must name a systemd service unit")
 	}
 	if cfg.RNDC.Server != "" && !validServer(cfg.RNDC.Server) {
@@ -163,10 +163,7 @@ func validPath(path string) bool {
 	return path != "" && strings.IndexFunc(path, unicode.IsControl) == -1
 }
 
-var (
-	serviceUnit = regexp.MustCompile(`^([[:alnum:]_.:@-]|\\x[0-9a-f]{2})+\.service$`)
-	hostLabel   = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-)
+var hostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
 func validServer(server string) bool {
 	if !validPath(server) {

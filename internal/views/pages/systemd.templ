@@ -1,0 +1,67 @@
+package pages
+
+import (
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ systemdPanel(locale localize.Locale, status bind.SystemdStatus, csrf string) {
+	<section class="bind-panel" aria-labelledby="systemd-title">
+		<h2 id="systemd-title">{ locale.Text("SystemdService") }</h2>
+		if status.Unit != "" {
+			<dl class="bind-facts">
+				<div>
+					<dt>{ locale.Text("SystemdUnit") }</dt>
+					<dd><code>{ status.Unit }</code></dd>
+				</div>
+				if status.ActiveState != "" {
+					<div>
+						<dt>{ locale.Text("SystemdObservedState") }</dt>
+						<dd><code>{ status.ActiveState } ({ status.SubState })</code></dd>
+					</div>
+					<div>
+						<dt>{ locale.Text("SystemdLoadState") }</dt>
+						<dd><code>{ status.LoadState }</code></dd>
+					</div>
+				}
+			</dl>
+		}
+		if status.Problem != "" {
+			@bindIssue(locale, BindProblem{Message: "SystemdProblem." + string(status.Problem)})
+		} else if len(status.Actions) > 0 {
+			if problem := sharedSystemdProblem(status.Actions); problem != "" {
+				@bindIssue(locale, BindProblem{Message: "SystemdProblem." + string(problem)})
+			} else {
+				<ul class="bind-facts" aria-label={ locale.Text("SystemdService") }>
+					for _, check := range status.Actions {
+						<li>
+							if check.Available {
+								@systemdConfirmation(locale, check.Action, status.Unit, csrf)
+							} else {
+								<p>{ locale.Text("SystemdAction." + string(check.Action)) }</p>
+								<p class="bind-note">{ locale.Text("SystemdProblem." + string(check.Problem)) }</p>
+							}
+						</li>
+					}
+				</ul>
+			}
+		}
+	</section>
+}
+
+templ systemdConfirmation(locale localize.Locale, action bind.ServiceAction, unit, csrf string) {
+	<details>
+		<summary class="bind-link cursor-pointer">{ locale.Text("SystemdAction." + string(action)) }</summary>
+		<form method="post" action={ templ.SafeURL(layouts.ServiceControlPath + string(action)) } class="bind-stack mt-2">
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<p class="bind-note"><code>{ unit }</code> · { locale.Text("SystemdEffect." + string(action)) }</p>
+			<div>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: systemdButtonVariant(action)}) {
+					{ locale.Text("SystemdConfirm." + string(action)) }
+				}
+			</div>
+		</form>
+	</details>
+}
