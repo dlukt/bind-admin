@@ -4,6 +4,45 @@ Grundlage ist die [Produktspezifikation](docs/SPEC.md). M1 und M2 entsprechen de
 
 Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten Quellen, Tests, Handbuchabschnitten und Diagnoseausgaben. Richtwert sind höchstens rund **200k Tokens pro Task**. Bei größerem Bedarf zuerst an einer testbaren Schnittstelle teilen. Eng gekoppelte Aufgaben dürfen mit einer kurzen Begründung über dem Richtwert liegen. Die genannten IDs sind Voraussetzungen für den jeweiligen Task. Unabhängige Tasks können parallel bearbeitet werden. Pro Task gelten ein Branch und ein PR nach [AGENTS.md](AGENTS.md).
 
+## Aufgabenstatus
+
+**20 von 34 Aufgaben erledigt.**
+
+- [x] [T1.1 · Isolierte BIND-Testumgebung](#t11--isolierte-bind-testumgebung)
+- [x] [T1.2 · BIND-Anbindung und Pfadgrenzen](#t12--bind-anbindung-und-pfadgrenzen)
+- [x] [T1.3 · Konten-Backends und erster Administrator](#t13--konten-backends-und-erster-administrator)
+- [x] [T1.4 · Anwendungslayout und Lokalisierung](#t14--anwendungslayout-und-lokalisierung)
+- [x] [T1.5 · HTTP-Anmeldung, Rechte und Journal](#t15--http-anmeldung-rechte-und-journal)
+- [x] [T1.6 · Include-Graph und Zoneninventar](#t16--include-graph-und-zoneninventar)
+- [x] [T1.7 · Übersicht und lesbare Konfiguration](#t17--übersicht-und-lesbare-konfiguration)
+- [x] [T2.1 · Gezielte Änderungen an Zonendeklarationen](#t21--gezielte-änderungen-an-zonendeklarationen)
+- [x] [T2.2 · Masterfiles und RRset-Regeln](#t22--masterfiles-und-rrset-regeln)
+- [x] [T2.3 · Entwurfsrevisionen und Vorschau](#t23--entwurfsrevisionen-und-vorschau)
+- [x] [T2.4 · Kandidaten mit BIND prüfen](#t24--kandidaten-mit-bind-prüfen)
+- [x] [T2.5 · Dateitransaktion und Wiederanlauf](#t25--dateitransaktion-und-wiederanlauf)
+- [x] [T2.6 · SOA-Serial für statische Zonen](#t26--soa-serial-für-statische-zonen)
+- [x] [T2.7 · Aktivieren, verifizieren und zurückrollen](#t27--aktivieren-verifizieren-und-zurückrollen)
+- [x] [T2.8 · Arbeitsablauf für statische Zonen im Browser](#t28--arbeitsablauf-für-statische-zonen-im-browser)
+- [ ] [T2.9 · Typisierte RRsets und Quelltextmodus](#t29--typisierte-rrsets-und-quelltextmodus)
+- [ ] [T3.1 · Geprüfter Quelltexteditor für Konfiguration](#t31--geprüfter-quelltexteditor-für-konfiguration)
+- [ ] [T3.2 · Strukturierte Server- und View-Einstellungen](#t32--strukturierte-server--und-view-einstellungen)
+- [ ] [T3.3 · Logging, Statistikkanäle und Zugriffsrichtlinien](#t33--logging-statistikkanäle-und-zugriffsrichtlinien)
+- [ ] [T3.4 · Secondary-Zonen und Transferaktionen](#t34--secondary-zonen-und-transferaktionen)
+- [ ] [T3.5 · Weitere klassische Zonentypen und `in-view`](#t35--weitere-klassische-zonentypen-und-in-view)
+- [ ] [T3.6 · Catalog Zones und Response Policy Zones](#t36--catalog-zones-und-response-policy-zones)
+- [ ] [T4.1 · Dynamische Primary-Zonen über DNS UPDATE](#t41--dynamische-primary-zonen-über-dns-update)
+- [ ] [T4.2 · Inline-Signing und freigegebene Quellzonen](#t42--inline-signing-und-freigegebene-quellzonen)
+- [ ] [T4.3 · DNSSEC-Policies, Trust Anchors, Status und DS-Export](#t43--dnssec-policies-trust-anchors-status-und-ds-export)
+- [ ] [T4.4 · Unterstützte DNSSEC-Schlüsseloperationen](#t44--unterstützte-dnssec-schlüsseloperationen)
+- [ ] [T4.5 · Konfigurationsprüfung, Cache und DNS-Diagnose](#t45--konfigurationsprüfung-cache-und-dns-diagnose)
+- [ ] [T4.6 · Protokolle und Statistiken](#t46--protokolle-und-statistiken)
+- [x] [T4.7 · Optionale systemd-Dienststeuerung](#t47--optionale-systemd-dienststeuerung)
+- [x] [T5.1 · Benutzer- und Sitzungsverwaltung](#t51--benutzer--und-sitzungsverwaltung)
+- [x] [T5.2 · App-Schema und dauerhafter Verlauf](#t52--app-schema-und-dauerhafter-verlauf)
+- [x] [T5.3 · Durchsuchbarer Änderungsverlauf](#t53--durchsuchbarer-änderungsverlauf)
+- [x] [T5.4 · Debian-Installation und Betreiberanleitung](#t54--debian-installation-und-betreiberanleitung)
+- [ ] [T5.5 · Freigabematrix und vollständige Abnahme](#t55--freigabematrix-und-vollständige-abnahme)
+
 ## M1 · Einlesen und Betriebssicht
 
 **Abnahme.** Auf einer isolierten Trixie-Instanz zeigt die App nach der Anmeldung den Include-Graphen, Views, Zonen und den BIND-Status. Die Anmeldung funktioniert mit SQLite und PostgreSQL 19. Navigation, Sprache und Farbschema funktionieren in Chromium.
