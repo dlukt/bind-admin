@@ -47,6 +47,26 @@ func openSQLite(ctx context.Context, stateDir string) (*Store, error) {
 				Result:       string(event.Result),
 			})
 		},
+		listEvents: func(ctx context.Context, query searchQuery) ([]storedEvent, error) {
+			var allTargets int64
+			if query.allTargets {
+				allTargets = 1
+			}
+			rows, err := q.ListJournalEvents(ctx, queries.ListJournalEventsParams{
+				FromUs: query.from, ThroughUs: query.through,
+				BeforeUs: query.before.time, BeforeID: query.before.id,
+				FilterAction: string(query.action), FilterResult: string(query.result),
+				AllTargets: allTargets, ReadableTargets: string(query.targets), BatchSize: journalBatchSize,
+			})
+			if err != nil {
+				return nil, err
+			}
+			events := make([]storedEvent, 0, len(rows))
+			for _, row := range rows {
+				events = append(events, storedEvent(row))
+			}
+			return events, nil
+		},
 		closeDB: db.Close,
 	}, nil
 }

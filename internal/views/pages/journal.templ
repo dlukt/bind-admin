@@ -1,0 +1,147 @@
+package pages
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/journal"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ Journal(page layouts.ApplicationPage, criteria journal.Filter, entries []journal.Entry, older, latest string) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		@journalFilters(page.Locale, criteria)
+		if !page.MessageIsError {
+			if len(entries) == 0 {
+				<p class="application-empty" id="journal-empty">{ page.Locale.Text("JournalEmpty") }</p>
+			} else {
+				@journalTable(page.Locale, entries)
+			}
+			if older != "" || latest != "" {
+				<nav class="journal-navigation" aria-label={ page.Locale.Text("JournalPagination") }>
+					if latest != "" {
+						<a class="journal-link" href={ templ.URL(latest) }>{ page.Locale.Text("JournalLatest") }</a>
+					}
+					if older != "" {
+						<a class="journal-link" href={ templ.URL(older) }>{ page.Locale.Text("JournalOlder") }</a>
+					}
+				</nav>
+			}
+		}
+	}
+}
+
+templ journalFilters(locale localize.Locale, criteria journal.Filter) {
+	<form class="journal-filters" action={ templ.SafeURL(layouts.JournalPath) } method="get" role="search" aria-label={ locale.Text("JournalFilters") }>
+		<div class="journal-fields">
+			<div class="journal-field">
+				<label for="journal-actor">{ locale.Text("JournalActor") }</label>
+				@input.Input(input.Props{
+					ID: "journal-actor", Type: "search", Name: "actor", Value: criteria.Actor,
+					Attributes: templ.Attributes{"maxlength": strconv.Itoa(JournalMaxTerm), "spellcheck": "false"},
+				})
+			</div>
+			<div class="journal-field">
+				<label for="journal-target">{ locale.Text("JournalTarget") }</label>
+				@input.Input(input.Props{
+					ID: "journal-target", Type: "search", Name: "target", Value: criteria.Target,
+					Attributes: templ.Attributes{"maxlength": strconv.Itoa(JournalMaxTerm), "spellcheck": "false"},
+				})
+			</div>
+			<div class="journal-field">
+				<label for="journal-action">{ locale.Text("JournalAction") }</label>
+				<select id="journal-action" name="action">
+					<option value="">{ locale.Text("JournalAny") }</option>
+					for _, action := range journal.Actions() {
+						<option value={ string(action) } selected?={ action == criteria.Action }>{ locale.Text("JournalAction." + string(action)) }</option>
+					}
+				</select>
+			</div>
+			<div class="journal-field">
+				<label for="journal-result">{ locale.Text("JournalResult") }</label>
+				<select id="journal-result" name="result">
+					<option value="">{ locale.Text("JournalAny") }</option>
+					for _, result := range journal.Results() {
+						<option value={ string(result) } selected?={ result == criteria.Result }>{ locale.Text("JournalResult." + string(result)) }</option>
+					}
+				</select>
+			</div>
+			<div class="journal-field">
+				<label for="journal-from">{ locale.Text("JournalFrom") }</label>
+				@input.Input(input.Props{ID: "journal-from", Type: "date", Name: "from", Value: journalDateInput(criteria.From)})
+			</div>
+			<div class="journal-field">
+				<label for="journal-through">{ locale.Text("JournalThrough") }</label>
+				@input.Input(input.Props{ID: "journal-through", Type: "date", Name: "through", Value: journalThroughInput(criteria.Until)})
+			</div>
+		</div>
+		<div class="journal-navigation">
+			@button.Button(button.Props{Type: button.TypeSubmit}) {
+				{ locale.Text("JournalSearch") }
+			}
+			if criteria != (journal.Filter{}) {
+				<a class="journal-link" href={ templ.SafeURL(layouts.JournalPath) }>{ locale.Text("JournalClear") }</a>
+			}
+		</div>
+	</form>
+}
+
+templ journalTable(locale localize.Locale, entries []journal.Entry) {
+	<div class="journal-table-container" role="region" aria-label={ locale.Text("Journal") } tabindex="0">
+		<table class="journal-table" id="journal-entries">
+			<thead>
+				<tr>
+					<th scope="col">{ locale.Text("JournalTime") }</th>
+					<th scope="col">{ locale.Text("JournalActor") }</th>
+					<th scope="col">{ locale.Text("JournalTarget") }</th>
+					<th scope="col">{ locale.Text("JournalAction") }</th>
+					<th scope="col">{ locale.Text("JournalResult") }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, entry := range entries {
+					<tr>
+						<td><time datetime={ entry.Time.Format(time.RFC3339Nano) }>{ journalTime(entry.Time, locale.Language) }</time></td>
+						<td>
+							if entry.ActorMasked {
+								{ locale.Text("JournalMasked") }
+							} else if entry.Actor == "" {
+								{ locale.Text("JournalAnonymous") }
+							} else {
+								<code>{ string(entry.Actor) }</code>
+							}
+						</td>
+						<td>
+							if entry.Target.Kind != "" {
+								{ locale.Text("JournalTarget." + string(entry.Target.Kind)) }
+							}
+							if entry.TargetMasked {
+								<span class="journal-object-id">{ locale.Text("JournalMasked") }</span>
+							} else if entry.Target.ID != "" {
+								<code class="journal-object-id">{ entry.Target.ID }</code>
+							}
+						</td>
+						<td>
+							if entry.Action == "" {
+								{ locale.Text("JournalMasked") }
+							} else {
+								{ locale.Text("JournalAction." + string(entry.Action)) }
+							}
+						</td>
+						<td>
+							if entry.Result == "" {
+								{ locale.Text("JournalMasked") }
+							} else {
+								<span class="journal-outcome" data-journal-result={ string(entry.Result) }>{ locale.Text("JournalResult." + string(entry.Result)) }</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}

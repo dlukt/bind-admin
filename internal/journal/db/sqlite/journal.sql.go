@@ -34,3 +34,72 @@ func (q *Queries) InsertJournalEvent(ctx context.Context, arg InsertJournalEvent
 	)
 	return err
 }
+
+const listJournalEvents = `-- name: ListJournalEvents :many
+SELECT id, actor_id, occurred_at_us, target_kind, target_id, action, result
+FROM journal_events AS event
+WHERE occurred_at_us >= ?1 AND occurred_at_us <= ?2
+  AND (occurred_at_us, id) < (CAST(?3 AS INTEGER), CAST(?4 AS INTEGER))
+  AND (CAST(?5 AS TEXT) = '' OR action = ?5)
+  AND (CAST(?6 AS TEXT) = '' OR result = ?6)
+  AND (CAST(?7 AS INTEGER) OR EXISTS (
+      SELECT 1 FROM json_each(CAST(?8 AS TEXT)) AS allowed
+      WHERE json_extract(allowed.value, '$.kind') = event.target_kind
+        AND COALESCE(json_extract(allowed.value, '$.id'), '') = event.target_id
+  ))
+ORDER BY occurred_at_us DESC, id DESC
+LIMIT ?9
+`
+
+type ListJournalEventsParams struct {
+	FromUs          int64
+	ThroughUs       int64
+	BeforeUs        int64
+	BeforeID        int64
+	FilterAction    string
+	FilterResult    string
+	AllTargets      int64
+	ReadableTargets string
+	BatchSize       int64
+}
+
+func (q *Queries) ListJournalEvents(ctx context.Context, arg ListJournalEventsParams) ([]JournalEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listJournalEvents,
+		arg.FromUs,
+		arg.ThroughUs,
+		arg.BeforeUs,
+		arg.BeforeID,
+		arg.FilterAction,
+		arg.FilterResult,
+		arg.AllTargets,
+		arg.ReadableTargets,
+		arg.BatchSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []JournalEvent
+	for rows.Next() {
+		var i JournalEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.OccurredAtUs,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.Action,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

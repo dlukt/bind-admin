@@ -161,11 +161,11 @@ func TestRejectsUnsafeBaseURL(t *testing.T) {
 		"http://:8080",
 		"javascript:alert(1)",
 	} {
-		if _, err := NewHandler(Config{BaseURL: raw}, sampleSessions, discardEvents); err == nil {
+		if _, err := NewHandler(Config{BaseURL: raw}, sampleSessions, discardEvents, nil); err == nil {
 			t.Errorf("NewHandler(%q) succeeded, want error", raw)
 		}
 	}
-	h, err := NewHandler(Config{BaseURL: "https://example.com/", TrustedProxy: loopbackIP}, sampleSessions, discardEvents)
+	h, err := NewHandler(Config{BaseURL: "https://example.com/", TrustedProxy: loopbackIP}, sampleSessions, discardEvents, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestUnknownPathAndMethod(t *testing.T) {
 
 func mustHandler(t *testing.T, baseURL string) http.Handler {
 	t.Helper()
-	h, err := NewHandler(Config{BaseURL: baseURL}, sampleSessions, discardEvents)
+	h, err := NewHandler(Config{BaseURL: baseURL}, sampleSessions, discardEvents, nil)
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}

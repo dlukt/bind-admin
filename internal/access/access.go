@@ -18,6 +18,7 @@ const (
 	Zones          Kind = "zones"
 	Operations     Kind = "operations"
 	Administration Kind = "administration"
+	Journal        Kind = "journal"
 	Account        Kind = "account"
 	Session        Kind = "session"
 	Preferences    Kind = "preferences"
@@ -40,6 +41,7 @@ const (
 	ManageAccounts
 	UseOwnSession
 	SetOwnPreferences
+	ReadJournal
 )
 
 type Rule struct {
@@ -98,11 +100,32 @@ func (g Grants) Allows(user core.UserPublic, rule Rule) bool {
 		return admin && (rule.Object.Kind == Operations || rule.Object.Kind == Zones)
 	case ManageAccounts:
 		return admin && rule.Object.Kind == Administration
+	case ReadJournal:
+		return rule.Object == (Object{Kind: Journal})
 	case Read:
 		return g.canRead(user.ID, admin, rule.Object)
 	default:
 		return false
 	}
+}
+
+// JournalTargets enumerates the exact historical targets a reader can see.
+// The ordinary read rules decide which objects and categories are visible.
+// Administrators can also audit account, session, and application events.
+func (g Grants) JournalTargets(user core.UserPublic) (all bool, objects []Object) {
+	if !g.Allows(user, Rule{Permission: ReadJournal, Object: Object{Kind: Journal}}) {
+		return false, nil
+	}
+	if user.Role == core.RoleAdmin {
+		return true, nil
+	}
+	categories := []Object{{Kind: Overview}, {Kind: Configuration}, {Kind: Zones}, {Kind: Operations}}
+	for _, target := range append(categories, g.accounts[user.ID]...) {
+		if g.Allows(user, Rule{Permission: Read, Object: target}) {
+			objects = append(objects, target)
+		}
+	}
+	return false, objects
 }
 
 func (g Grants) canRead(account core.ID, admin bool, object Object) bool {

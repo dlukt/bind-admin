@@ -27,16 +27,18 @@ type handler struct {
 	accounts    AccountStore
 	grants      access.Grants
 	record      journal.Record
+	readJournal journal.Search
 	originCheck http.CrossOriginProtection
 	csrfKey     [32]byte
 }
 
-// NewHandler builds the HTTP handler using the installation's account store.
-func NewHandler(cfg Config, accounts AccountStore, record journal.Record) (http.Handler, error) {
+// NewHandler builds the HTTP handler using the installation's accounts and journal.
+func NewHandler(cfg Config, accounts AccountStore, record journal.Record, readJournal journal.Search) (http.Handler, error) {
 	h, err := newHandler(cfg, accounts, record)
 	if err != nil {
 		return nil, err
 	}
+	h.readJournal = readJournal
 
 	mux := http.NewServeMux()
 	h.registerApplication(mux)

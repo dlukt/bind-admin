@@ -4,6 +4,7 @@ package journal
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/deicod/auth/core"
@@ -26,6 +27,17 @@ const (
 	CheckTransport   Action = "http.transport"
 )
 
+func Actions() []Action {
+	return []Action{
+		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
+		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, CheckTransport,
+	}
+}
+
+func (a Action) Valid() bool {
+	return slices.Contains(Actions(), a)
+}
+
 type Result string
 
 const (
@@ -37,6 +49,14 @@ const (
 	InvalidLogin    Result = "invalid_credentials"
 	Failed          Result = "failed"
 )
+
+func Results() []Result {
+	return []Result{Succeeded, Unauthenticated, Forbidden, InvalidCSRF, InvalidInput, InvalidLogin, Failed}
+}
+
+func (r Result) Valid() bool {
+	return slices.Contains(Results(), r)
+}
 
 // Event carries stable identifiers and results. Targets come from resolved
 // application objects. Request URLs, input, and underlying errors stay outside the event.

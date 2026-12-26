@@ -44,6 +44,22 @@ func openPostgres(ctx context.Context, dsn string) (*Store, error) {
 				Result:       string(event.Result),
 			})
 		},
+		listEvents: func(ctx context.Context, query searchQuery) ([]storedEvent, error) {
+			rows, err := db.ListJournalEvents(ctx, queries.ListJournalEventsParams{
+				FromUs: query.from, ThroughUs: query.through,
+				BeforeUs: query.before.time, BeforeID: query.before.id,
+				FilterAction: string(query.action), FilterResult: string(query.result),
+				AllTargets: query.allTargets, ReadableTargets: query.targets, BatchSize: journalBatchSize,
+			})
+			if err != nil {
+				return nil, err
+			}
+			events := make([]storedEvent, 0, len(rows))
+			for _, row := range rows {
+				events = append(events, storedEvent(row))
+			}
+			return events, nil
+		},
 		closeDB: func() error {
 			pool.Close()
 			return nil

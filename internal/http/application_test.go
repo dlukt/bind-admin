@@ -50,7 +50,7 @@ func TestSectionLanguageNegotiation(t *testing.T) {
 }
 
 func TestSavePreferences(t *testing.T) {
-	h, err := NewHandler(Config{BaseURL: "https://example.com", TrustedProxy: loopbackIP}, sampleSessions, discardEvents)
+	h, err := NewHandler(Config{BaseURL: "https://example.com", TrustedProxy: loopbackIP}, sampleSessions, discardEvents, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

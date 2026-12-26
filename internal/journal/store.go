@@ -9,9 +9,10 @@ import (
 	"github.com/dlukt/bind-admin/internal/appconfig"
 )
 
-// Store appends structured events to the application's database.
+// Store reads and appends structured events in the application's database.
 type Store struct {
 	appendEvent func(context.Context, Event) error
+	listEvents  func(context.Context, searchQuery) ([]storedEvent, error)
 	closeDB     func() error
 }
 

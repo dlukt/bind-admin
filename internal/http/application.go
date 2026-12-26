@@ -22,6 +22,7 @@ var (
 		"/zones":                   {Permission: access.Read, Object: access.Object{Kind: access.Zones}},
 		"/operations":              {Permission: access.Read, Object: access.Object{Kind: access.Operations}},
 		layouts.AdministrationPath: {Permission: access.ManageAccounts, Object: access.Object{Kind: access.Administration}},
+		layouts.JournalPath:        {Permission: access.ReadJournal, Object: access.Object{Kind: access.Journal}},
 	}
 	sessionObject     = access.Object{Kind: access.Session}
 	preferencesObject = access.Object{Kind: access.Preferences}
@@ -77,8 +78,12 @@ func (h *handler) renderSection(
 	w http.ResponseWriter, r *http.Request, section layouts.Section, status int, message string,
 ) {
 	page := h.applicationPage(r, section, status, message)
-	if section.Path == layouts.AdministrationPath {
+	switch section.Path {
+	case layouts.AdministrationPath:
 		h.renderAdministration(w, r, page, status, pages.UserForm{})
+		return
+	case layouts.JournalPath:
+		h.renderJournal(w, r, page, status)
 		return
 	}
 	if err := renderDocument(w, r, page.Locale, status, pages.Section(page)); err != nil {

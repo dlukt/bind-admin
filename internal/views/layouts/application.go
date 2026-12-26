@@ -9,6 +9,7 @@ import (
 const applicationName = "BIND Admin"
 
 const AdministrationPath = "/administration"
+const JournalPath = "/journal"
 
 func AdministrationSection() Section {
 	return Section{
@@ -41,6 +42,7 @@ func Sections() []Section {
 			Description: "OperationsDescription", Empty: "OperationsUnavailable",
 		},
 		AdministrationSection(),
+		{Path: JournalPath, Title: "Journal", Icon: icon.History},
 	}
 }
 

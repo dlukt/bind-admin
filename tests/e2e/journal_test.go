@@ -5,12 +5,14 @@ package e2e
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/deicod/auth/core"
 	"github.com/dlukt/bind-admin/internal/access"
 	"github.com/dlukt/bind-admin/internal/appconfig"
 	"github.com/dlukt/bind-admin/internal/journal"
@@ -60,6 +62,56 @@ func testJournalOnEmptyDatabase(t *testing.T, database appconfig.DatabaseConfig)
 	}
 	if got := readJournalEvents(t, db); !slices.Equal(got, want) {
 		t.Fatalf("reopened journal has events %+v, want %+v", got, want)
+	}
+	t.Run("Search", func(t *testing.T) { testJournalSearch(t, reopened) })
+}
+
+func testJournalSearch(t *testing.T, history *journal.Store) {
+	t.Helper()
+	const actor = "66f98460-410a-4383-88ef-440b123679a5"
+	const otherActor = "8038443f-58e9-4384-8aa2-2873f3165ec8"
+	record := history.Recorder(slog.New(slog.DiscardHandler))
+	sameTime := time.Date(2026, 12, 27, 8, 0, 0, 456789000, time.UTC)
+	zone := func(index int) string { return fmt.Sprintf("internal/IN/task-%02d.example.", index) }
+	for index := 1; index <= 52; index++ {
+		record(t.Context(), journal.Event{Actor: actor, Time: sameTime,
+			Target: access.Object{Kind: access.Zones, ID: zone(index)}, Action: journal.ViewPage, Result: journal.Failed})
+	}
+	for range 150 {
+		record(t.Context(), journal.Event{Actor: otherActor, Time: sameTime,
+			Target: access.Object{Kind: access.Zones, ID: "external/IN/private."}, Action: journal.ViewPage, Result: journal.Failed})
+	}
+	grants, err := access.ParseGrants(`{"reader":[{"kind":"zones","id":"internal/IN/task-05.example."}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := journal.Filter{Actor: actor[:8], Action: journal.ViewPage, Result: journal.Failed, From: sameTime}
+	admin := core.UserPublic{ID: actor, Role: core.RoleAdmin, IsVerified: true}
+	first, err := history.Search(t.Context(), admin, grants, filter)
+	if err != nil || len(first.Entries) != 50 || first.Next.String() == "" {
+		t.Fatalf("expected a full page and an older page: %d rows, %v", len(first.Entries), err)
+	}
+	for index, entry := range first.Entries {
+		if entry.Target.ID != zone(52-index) || !entry.Time.Equal(sameTime) {
+			t.Errorf("unexpected entry at page position %d: %+v", index, entry)
+		}
+	}
+	filter.Before, err = journal.ParseCursor(first.Next.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := history.Search(t.Context(), admin, grants, filter)
+	if err != nil || len(second.Entries) != 2 || second.Next.String() != "" {
+		t.Fatalf("expected a last page of two entries: %d rows, %v", len(second.Entries), err)
+	}
+	if second.Entries[0].Target.ID != zone(2) || second.Entries[1].Target.ID != zone(1) {
+		t.Fatal("time ties did not preserve the page boundaries")
+	}
+	reader := core.UserPublic{ID: "reader", Role: core.RoleUser, IsVerified: true}
+	filter.Before = journal.Cursor{}
+	restricted, err := history.Search(t.Context(), reader, grants, filter)
+	if err != nil || len(restricted.Entries) != 1 || restricted.Entries[0].Target.ID != zone(5) || restricted.Next.String() != "" {
+		t.Fatalf("object access did not restrict the search to a single zone: %d rows, %v", len(restricted.Entries), err)
 	}
 }
 

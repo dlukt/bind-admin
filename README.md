@@ -87,6 +87,10 @@ same structured events as JSON on stderr. Each event records the actor, time,
 target, action, and result. Sign-in failures use an anonymous actor. If a
 journal write fails, the service logs the failure on stderr.
 
+Open **Change history** to search by actor ID or target, and filter by UTC date,
+action, and result. Administrators can audit account and session activity.
+Read accounts see historical entries for targets they can currently open.
+
 Goose tracks the app migrations in `bind_admin_schema_version`.
 `deicod/auth` manages the account schema independently. The SQL migrations
 in `internal/journal/migrations` are also the schema input for sqlc. Run
