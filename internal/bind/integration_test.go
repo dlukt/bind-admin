@@ -140,6 +140,17 @@ func TestIsolatedBind(t *testing.T) {
 	t.Run("draft_preview", func(t *testing.T) {
 		internal, _ := NewZoneID("internal", "IN", "example.test.")
 		public, _ := NewZoneID("public", "IN", "example.test.")
+		// Change only the files so that one is ahead and the other is
+		// behind the serial in the running, view-specific instance.
+		for view, serials := range map[string][2]string{"internal": {"1", "12"}, "public": {"2", "4294967295"}} {
+			path := filepath.Join(zoneDir, view+".db")
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { writeFile(t, path, string(original)) })
+			writeFile(t, path, strings.Replace(string(original), "( "+serials[0]+" ", "( "+serials[1]+" ", 1))
+		}
 		draft, err := instance.ProposeDraft(t.Context(),
 			DraftChange{Zone: internal, RRsets: []RRsetChange{changeRRset("www", dns.TypeA, 300, "192.0.2.11")}},
 			DraftChange{Zone: public, RRsets: []RRsetChange{changeRRset("www", dns.TypeA, 300, "198.51.100.11")}},
@@ -151,13 +162,33 @@ func TestIsolatedBind(t *testing.T) {
 		if preview.Reconfigure || !slices.Equal(preview.Reload, []ZoneID{internal, public}) || len(preview.Files) != 2 {
 			t.Fatalf("unexpected activation plan: %+v", preview)
 		}
+		assertProposedSerial(t, preview, internal, 13)
+		assertProposedSerial(t, preview, public, 3)
+		shared, _ := NewZoneID("shared", "IN", "example.test.")
+		assertProposedSerial(t, preview, shared, 13)
 		for _, zone := range preview.Zones {
-			switch zone.ID {
-			case internal, public:
-				want := map[ZoneID]uint32{internal: 1, public: 2}[zone.ID]
-				if zone.ActiveSerial == nil || *zone.ActiveSerial != want {
-					t.Fatalf("unexpected live serial for %v: %v", zone.ID, zone.ActiveSerial)
-				}
+			want, ok := map[ZoneID]uint32{internal: 1, public: 2}[zone.ID]
+			if ok && (zone.ActiveSerial == nil || *zone.ActiveSerial != want) {
+				t.Fatalf("unexpected live serial for %v: %v", zone.ID, zone.ActiveSerial)
+			}
+		}
+		result, err := instance.ApplyDraft(t.Context(), draft)
+		if err != nil || result.TransactionID == "" || !result.Validation.Passed() {
+			t.Fatalf("apply serial candidate: %+v, %v", result, err)
+		}
+		for id, serials := range map[ZoneID][2]uint32{internal: {1, 13}, public: {2, 3}} {
+			zone := requireZone(t, inv, id)
+			master, err := instance.ReadMasterFile(t.Context(), workDir, id, zone.MasterFile.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			soa := masterSet(t, master, id.Name, dns.TypeSOA).Records[0].RR.(*dns.SOA)
+			if soa.Serial != serials[1] {
+				t.Fatalf("installed serial in %s = %d, want %d", id.View, soa.Serial, serials[1])
+			}
+			status, err := instance.ZoneStatus(t.Context(), zone)
+			if err != nil || status.Serial != serials[0] {
+				t.Fatalf("loaded serial in %s = %d, %v, want %d", id.View, status.Serial, err, serials[0])
 			}
 		}
 	})

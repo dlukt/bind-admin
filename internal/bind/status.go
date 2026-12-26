@@ -14,6 +14,7 @@ import (
 var (
 	ErrStatusOutput      = errors.New("unrecognized BIND status response")
 	ErrZoneStatusTarget  = errors.New("BIND does not provide status for this zone target")
+	errZoneNotLoaded     = errors.New("the running instance has no loaded zone for this target")
 	ErrZoneStatusChanged = errors.New("the running zone differs from the configuration")
 )
 
@@ -103,11 +104,17 @@ func (b *Instance) ZoneStatus(ctx context.Context, zone Zone) (ZoneStatus, error
 	default:
 		return ZoneStatus{}, ErrZoneStatusTarget
 	}
-	output, err := b.runRNDC(ctx, "zonestatus", name, id.Class, view)
+	output, err := b.captureRNDC(ctx, "zonestatus", name, id.Class, view)
 	if err != nil {
-		return ZoneStatus{}, err
+		line, _, _ := strings.Cut(output.stderr, "\n")
+		switch line {
+		case "rndc: 'zonestatus' failed: not found", "rndc: 'zonestatus' failed: zone not loaded":
+			return ZoneStatus{}, errZoneNotLoaded
+		default:
+			return ZoneStatus{}, err
+		}
 	}
-	return readZoneStatus(output, zone)
+	return readZoneStatus(output.stdout, zone)
 }
 
 func statusViewArgument(view string) (string, bool) {

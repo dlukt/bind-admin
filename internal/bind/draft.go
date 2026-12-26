@@ -64,6 +64,7 @@ type Draft struct {
 	configPaths     []string
 	masterPaths     map[string]string
 	retainedMasters map[string]bool
+	serials         []draftSOASerial
 }
 
 // BaseRevisions contains both edited files and files used as input when
@@ -90,6 +91,7 @@ type DraftZone struct {
 	ID             ZoneID
 	Declaration    DraftDeclaration
 	ActiveSerial   *uint32
+	ProposedSerial *uint32
 	SerialRelevant bool
 }
 
@@ -100,9 +102,12 @@ func (d *Draft) Preview() DraftPreview {
 	preview.Zones = slices.Clone(preview.Zones)
 	preview.Reload = slices.Clone(preview.Reload)
 	for i := range preview.Zones {
-		if serial := preview.Zones[i].ActiveSerial; serial != nil {
-			value := *serial
-			preview.Zones[i].ActiveSerial = &value
+		zone := &preview.Zones[i]
+		if zone.ActiveSerial != nil {
+			zone.ActiveSerial = new(*zone.ActiveSerial)
+		}
+		if zone.ProposedSerial != nil {
+			zone.ProposedSerial = new(*zone.ProposedSerial)
 		}
 	}
 	return preview
@@ -120,6 +125,7 @@ type draftZonePlan struct {
 	masterPaths []string
 	ownEdits    map[string]bool
 	existing    *Zone
+	master      *MasterFile
 	hasChange   bool
 }
 
@@ -324,6 +330,8 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 	if err != nil {
 		return err
 	}
+	master.records = apexSOAs(master)
+	plan.master = master
 	plan.ownEdits = make(map[string]bool)
 	candidate := plan.MasterText
 	for _, edit := range edits {
@@ -421,7 +429,7 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 	for _, plan := range plans {
 		draft.changes = append(draft.changes, plan.DraftChange)
 	}
-	if err := d.projectZones(ctx, plans, &draft.preview); err != nil {
+	if err := d.projectZones(ctx, plans, draft); err != nil {
 		return nil, err
 	}
 	previewBytes := 0
@@ -469,121 +477,6 @@ func (d *draftBuilder) candidateConfigPaths() []string {
 		}
 	}
 	return paths
-}
-
-func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan, preview *DraftPreview) error {
-	affected := make(map[ZoneID]DraftZone)
-	live := make(map[ZoneID]Zone)
-	reload := make(map[ZoneID]bool)
-	for _, plan := range plans {
-		if !plan.hasChange {
-			continue
-		}
-		affected[plan.Zone] = DraftZone{ID: plan.Zone, Declaration: plan.Declaration}
-		if plan.existing != nil {
-			live[plan.Zone] = *plan.existing
-			if plan.Declaration == "" {
-				reload[plan.Zone] = true
-			}
-		}
-	}
-	otherZones, err := d.masterDependents(ctx, affected)
-	if err != nil {
-		return err
-	}
-	for _, zone := range otherZones {
-		affected[zone.ID] = DraftZone{ID: zone.ID}
-		live[zone.ID], reload[zone.ID] = zone, true
-	}
-	for _, zone := range d.inventory.Zones {
-		if zone.InView != nil && reload[*zone.InView] {
-			affected[zone.ID] = DraftZone{ID: zone.ID}
-		}
-	}
-	views := make(map[DraftView]bool)
-	ids := slices.SortedFunc(maps.Keys(affected), compareDraftZone)
-	statusContext, cancel := context.WithTimeout(ctx, d.instance.runner.timeout)
-	defer cancel()
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		zone := affected[id]
-		if existing, ok := live[id]; ok {
-			zone.SerialRelevant = true
-			if statusContext.Err() == nil {
-				if status, err := d.instance.ZoneStatus(statusContext, existing); err == nil {
-					zone.ActiveSerial = &status.Serial
-				}
-			}
-		}
-		preview.Zones = append(preview.Zones, zone)
-		if reload[id] {
-			preview.Reload = append(preview.Reload, id)
-		}
-		view := DraftView{Name: id.View, Class: id.Class}
-		if !views[view] {
-			views[view] = true
-			preview.Views = append(preview.Views, view)
-		}
-	}
-	return nil
-}
-
-// masterDependents finds other configured static primaries using an edited
-// masterfile, directly or through an include. Their loaded data needs a reload
-// even if no RRset change addressed those zones directly.
-func (d *draftBuilder) masterDependents(ctx context.Context, affected map[ZoneID]DraftZone) ([]Zone, error) {
-	edited := make(map[string]bool)
-	for path, candidate := range d.files {
-		if !candidate.config && d.bases[path].Exists {
-			edited[path] = true
-		}
-	}
-	if len(edited) == 0 {
-		return nil, nil
-	}
-	var dependents []Zone
-	for _, zone := range d.inventory.Zones {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if zone.MasterFile == nil {
-			continue
-		}
-		static := isStaticPrimary(zone)
-		if _, present := affected[zone.ID]; present && static {
-			continue
-		}
-		path, err := d.instance.read.resolve("", zone.MasterFile.Path)
-		if err != nil {
-			continue
-		}
-		if !static {
-			if edited[path.absolute()] {
-				return nil, ErrDraftConflict
-			}
-			continue
-		}
-		if edited[path.absolute()] {
-			dependents = append(dependents, zone)
-			continue
-		}
-		master, err := d.readMaster(ctx, zone.ID, path.absolute(), "", "")
-		if errors.Is(err, ErrDraftLimit) || errors.Is(err, ErrMasterLimit) {
-			return nil, err
-		}
-		if err != nil {
-			continue
-		}
-		if slices.ContainsFunc(master.paths, func(path string) bool { return edited[path] }) {
-			if err := d.rememberMasterBases(master, ""); err != nil {
-				return nil, err
-			}
-			dependents = append(dependents, zone)
-		}
-	}
-	return dependents, nil
 }
 
 func compareDraftZone(a, b ZoneID) int {

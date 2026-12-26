@@ -100,19 +100,27 @@ func (b *Instance) Status(ctx context.Context) (string, error) {
 }
 
 func (b *Instance) runRNDC(ctx context.Context, command ...string) (string, error) {
+	result, err := b.captureRNDC(ctx, command...)
+	if err != nil {
+		return "", err
+	}
+	return result.stdout, nil
+}
+
+func (b *Instance) captureRNDC(ctx context.Context, command ...string) (commandResult, error) {
 	cfg := b.cfg.RNDC
 	dir := "/"
 	var args []string
 	if cfg.ConfigFile != "" {
 		if err := checkRNDCFile(cfg.ConfigFile); err != nil {
-			return "", err
+			return commandResult{}, err
 		}
 		dir = filepath.Dir(cfg.ConfigFile)
 		args = append(args, "-c", cfg.ConfigFile)
 	}
 	if cfg.KeyFile != "" {
 		if err := checkRNDCFile(cfg.KeyFile); err != nil {
-			return "", err
+			return commandResult{}, err
 		}
 		args = append(args, "-k", cfg.KeyFile)
 	}
@@ -122,8 +130,7 @@ func (b *Instance) runRNDC(ctx context.Context, command ...string) (string, erro
 	if cfg.Port != 0 {
 		args = append(args, "-p", strconv.Itoa(int(cfg.Port)))
 	}
-	result, err := b.runner.run(ctx, dir, b.cfg.Tools.RNDC, append(args, command...)...)
-	return result.stdout, err
+	return b.runner.runCaptured(ctx, dir, nil, b.cfg.Tools.RNDC, append(args, command...)...)
 }
 
 func checkRNDCFile(path string) error {

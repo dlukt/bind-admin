@@ -136,6 +136,8 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{bind.ErrRRsetTTL, "BindDraftTTL"},
 		{bind.ErrRRsetCNAME, "BindDraftCNAME"},
 		{bind.ErrApexSOA, "BindDraftSOA"},
+		{bind.ErrDraftSerialOrder, "BindDraftSerialOrder"},
+		{bind.ErrDraftSerialUnavailable, "BindDraftSerialUnavailable"},
 		{bind.ErrApexNS, "BindDraftNS"},
 		{bind.ErrZoneMembership, "BindDraftMembership"},
 		{bind.ErrZoneClass, "BindDraftClass"},

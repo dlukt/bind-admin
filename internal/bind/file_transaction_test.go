@@ -29,7 +29,7 @@ func TestDraftApplyAfterWaitingForInstanceLock(t *testing.T) {
 	cfg := transactionTestConfig(t)
 	const config = `zone "example.test" { type primary; file "base.db"; };`
 	const before = masterApex + "www A 192.0.2.2\n"
-	const changed = masterApex + "www A 192.0.2.3\n"
+	changed := strings.Replace(masterApex, "hostmaster 1", "hostmaster 7", 1) + "www A 192.0.2.3\n"
 	master := filepath.Join(cfg.WorkDir, "base.db")
 	writeFile(t, cfg.MainConfig, config)
 	writeFile(t, master, before)
@@ -84,6 +84,7 @@ func TestDraftApplyAfterWaitingForInstanceLock(t *testing.T) {
 		!result.Conflict.Validation.Passed() || len(result.Conflict.Files) != 1 {
 		t.Fatalf("stale draft returned %+v, %v", result, err)
 	}
+	assertProposedSerial(t, *result.Conflict, ZoneID{View: DefaultView, Class: "IN", Name: "example.test."}, 8)
 	diff := result.Conflict.Files[0].Text
 	if !strings.Contains(diff, "192.0.2.3\n") || !strings.Contains(diff, "192.0.2.20\n") || strings.Contains(diff, "192.0.2.45") {
 		t.Fatalf("fresh preview used unexpected records: %s", diff)
@@ -223,6 +224,11 @@ func TestDraftFileTransactionRecoveryBetweenReplacements(t *testing.T) {
 
 func TestDraftApplyPreservesModeAndAccessACL(t *testing.T) {
 	cfg := transactionTestConfig(t)
+	cfg.Tools.RNDC = filepath.Join(cfg.WorkDir, "test-rndc")
+	writeExecutable(t, cfg.Tools.RNDC, `#!/bin/sh
+printf '%s\n' "rndc: 'zonestatus' failed: not found" >&2
+exit 1
+`)
 	master := filepath.Join(cfg.ManagedZonesDir, "base.db")
 	writeFile(t, cfg.MainConfig, "zone \"example.test\" { type primary; file \""+master+"\"; };\n")
 	writeFile(t, master, masterApex+"www A 192.0.2.2\n")
@@ -295,6 +301,7 @@ func TestDraftApplyPreservesModeAndAccessACL(t *testing.T) {
 	if data, err := io.ReadAll(original); err != nil || string(data) != masterApex+"www A 192.0.2.2\n" {
 		t.Fatalf("reader of old inode saw %q, %v", data, err)
 	}
+	assertFileText(t, master, strings.Replace(masterApex, "hostmaster 1", "hostmaster 2", 1)+"www A 192.0.2.20\n")
 }
 
 func assertFileMode(t *testing.T, path string, want os.FileMode) {

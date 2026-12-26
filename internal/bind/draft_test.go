@@ -120,9 +120,15 @@ esac
 		t.Fatalf("views or planned activation are wrong: %+v", preview)
 	}
 	if len(preview.Zones) != 5 || preview.Zones[1].ID != inside || preview.Zones[1].ActiveSerial == nil || *preview.Zones[1].ActiveSerial != 0 ||
-		!preview.Zones[3].SerialRelevant || preview.Zones[3].ActiveSerial != nil {
+		!preview.Zones[3].SerialRelevant || preview.Zones[3].ActiveSerial != nil || preview.Zones[3].ProposedSerial != nil {
 		t.Fatalf("affected zones or optional serials are wrong: %+v", preview.Zones)
 	}
+	assertProposedSerial(t, preview, created, 1)
+	assertProposedSerial(t, preview, inside, 2)
+	assertProposedSerial(t, preview, ZoneID{View: "inside", Class: "IN", Name: "import.test."}, 1)
+	assertProposedSerial(t, preview, ZoneID{View: "shared", Class: "IN", Name: "example.test."}, 2)
+	*preview.Zones[1].ProposedSerial = 999
+	assertProposedSerial(t, draft.Preview(), inside, 2)
 	var visible strings.Builder
 	for _, diff := range preview.Files {
 		visible.WriteString(diff.Text)
@@ -218,10 +224,12 @@ view "outside" { zone "example.test" { type primary; file "outside.db"; }; };
 	}
 	preview := draft.Preview()
 	other := ZoneID{View: "outside", Class: "IN", Name: "example.test."}
-	if preview.Reconfigure || !slices.Equal(preview.Reload, []ZoneID{id, other}) || len(preview.Files) != 1 ||
-		!strings.Contains(preview.Files[0].Text, "+common A 192.0.2.4") {
+	if preview.Reconfigure || !slices.Equal(preview.Reload, []ZoneID{id, other}) || len(preview.Files) != 3 ||
+		!strings.Contains(preview.Files[2].Text, "+common A 192.0.2.4") {
 		t.Fatalf("shared include preview = %+v", preview)
 	}
+	assertProposedSerial(t, preview, id, 2)
+	assertProposedSerial(t, preview, other, 2)
 	if len(draft.BaseRevisions()) != 5 {
 		t.Fatal("draft did not capture the other zone's source and include revisions")
 	}
