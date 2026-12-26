@@ -94,7 +94,7 @@ sudo systemd-run --wait --collect --pty --uid=bind-admin --gid=bind-admin \
     -p StateDirectory=bind-admin -p StateDirectoryMode=0700 -p UMask=0077 \
     /usr/local/bin/bind-admin bootstrap-admin --email admin@example.com --username admin
 sudo systemctl enable --now bind-admin.service
-curl --fail http://127.0.0.1:8080/healthz
+curl --fail --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
 ```
 
 Das Kommando fragt das Passwort zweimal verdeckt ab und legt den Administrator
@@ -279,7 +279,7 @@ sudo ln -s /etc/nginx/sites-available/bind-admin /etc/nginx/sites-enabled/bind-a
 sudo nginx -t
 sudo systemctl reload nginx
 sudo systemctl restart bind-admin.service
-curl --fail https://bind-admin.example.com/healthz
+curl --fail --retry 5 --retry-connrefused --retry-delay 1 https://bind-admin.example.com/healthz
 ```
 
 Melde dich anschließend über den HTTPS-Ursprung an. Der Webdienst prüft die
