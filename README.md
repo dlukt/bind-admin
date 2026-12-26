@@ -94,6 +94,21 @@ Browser regression tests run with `make test` when Chromium is available. Set `C
 
 For automatic server restart, run `make dev-watch`. Air is pinned as a module tool, so no separate install is needed. Air rebuilds embedded assets and restarts the server. Refresh the browser after the restart.
 
+## BIND integration smoke test
+
+Use Docker with BuildKit to run the smoke test on Debian 13 Trixie. The default variant installs `bind9`, `bind9-utils`, and `bind9-dnsutils` from the Debian repositories. The `isc` variant builds the pinned ISC 9.20.32 release from source and verifies its archive checksum. [ISC release archive](https://ftp.isc.org/isc/bind9/9.20.32/)
+
+```sh
+make test-bind
+make test-bind BIND_TEST_VARIANT=isc
+```
+
+Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and RNDC on `127.0.0.1:19530`. A temporary filesystem holds the working files and the per-run RNDC key.
+
+The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records.
+
+To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
+
 ## License
 
 Released under the [MIT License](LICENSE).
