@@ -109,6 +109,11 @@ func TestIsolatedBind(t *testing.T) {
 		}
 	}
 
+	t.Run("split_includes", func(t *testing.T) {
+		testInventorySplitIncludes(t, cfg.Tools.CheckConf)
+		testInventoryNestedSplitIncludes(t, cfg.Tools.CheckConf)
+	})
+
 	t.Run("zone_declarations", func(t *testing.T) {
 		testZoneDeclarationsWithBIND(t, cfg.Tools.CheckConf)
 	})

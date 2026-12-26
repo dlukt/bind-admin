@@ -32,25 +32,12 @@ func (b *Instance) WorkingDirectory(ctx context.Context) (string, error) {
 	return scan.directory, nil
 }
 
-type configScopeKind uint8
-
-const (
-	topLevel configScopeKind = iota
-	optionsBlock
-	declarationBlock
-	otherBlock
-)
-
-type configScope struct {
-	kind configScopeKind
-	view Source // set only in a view's direct body, including its includes
-}
-
 type configFile struct {
-	path   string
-	syntax *namedconf.File
-	lines  []int
-	size   int64
+	path     string
+	text     string
+	lines    []int
+	fragment bool
+	syntax   *namedconf.File
 }
 
 func (f *configFile) source(start, end int) Source {
@@ -61,27 +48,18 @@ func (f *configFile) source(start, end int) Source {
 	}
 }
 
-type configStatement struct {
+type configInput struct {
 	file    *configFile
-	node    *namedconf.Stmt
-	keyword string
-	body    []configStatement
-}
-
-func (s configStatement) source() Source {
-	head := skipTrivia(s.node.HeadRaw)
-	start := s.node.Start() + len(s.node.HeadRaw) - len(head)
-	return s.file.source(start, s.node.End())
-}
-
-func (s configStatement) problem(err error) error {
-	return &ConfigError{Source: s.source(), Directive: s.keyword, Err: err}
+	offset  int
+	include int
+	depth   int
 }
 
 type configScan struct {
 	instance  *Instance
 	directory string
 	active    map[string]bool
+	inputs    []configInput
 	remaining int64
 	set       bool
 
@@ -93,6 +71,9 @@ type configScan struct {
 }
 
 func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	scan := &configScan{
 		instance:  b,
 		directory: b.cfg.WorkDir,
@@ -100,11 +81,15 @@ func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
 		remaining: configReadLimit,
 		files:     make(map[string]*configFile),
 	}
-	stmts, err := scan.file(ctx, b.cfg.MainConfig, configScope{kind: topLevel}, 0)
+	if err := scan.pushFile(b.cfg.MainConfig, 0); err != nil {
+		return nil, err
+	}
+	stmts, _, err := scan.readBody(ctx, configScope{kind: topLevel}, configPosition{}, 0)
 	if err != nil {
 		return nil, err
 	}
 	scan.statements = stmts
+
 	path, err := b.read.resolve(b.cfg.WorkDir, scan.directory)
 	if err == nil && !path.info.IsDir() {
 		err = errPathType
@@ -113,11 +98,29 @@ func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
 		return nil, &ConfigError{Source: scan.files[scan.main].source(0, 0), Directive: "directory", Err: err}
 	}
 	scan.directory = path.absolute()
+
+	for _, name := range scan.paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		file := scan.files[name]
+		if file.fragment {
+			// A physical fragment can have a different brace nesting from the
+			// expanded configuration. Keep its exact bytes without parsing it
+			// as an independent document.
+			file.syntax = &namedconf.File{Nodes: []namedconf.Node{&namedconf.Raw{Text: file.text}}}
+			continue
+		}
+		file.syntax, err = namedconf.Parse([]byte(file.text))
+		if err != nil {
+			return nil, &ConfigError{Source: file.source(0, 0), Err: errConfigSyntax}
+		}
+	}
 	return scan, nil
 }
 
 func (s *configScan) readFile(name string) (*configFile, error) {
-	if len(s.active) == includeDepth || s.remaining <= 0 {
+	if len(s.inputs) == includeDepth || s.remaining <= 0 {
 		return nil, errConfigLimit
 	}
 	file, path, err := s.instance.OpenRead(s.directory, name)
@@ -138,52 +141,29 @@ func (s *configScan) readFile(name string) (*configFile, error) {
 		if int64(len(data)) > s.remaining {
 			return nil, errConfigLimit
 		}
-		parsed, err = parseConfigFile(path, data)
-		if err != nil {
-			return nil, err
+		parsed = &configFile{path: path, text: string(data), lines: []int{0}}
+		for offset, b := range data {
+			if b == '\n' {
+				parsed.lines = append(parsed.lines, offset+1)
+			}
 		}
 		s.files[path] = parsed
 		s.paths = append(s.paths, path)
 	}
-	s.remaining -= parsed.size
+	s.remaining -= int64(len(parsed.text))
 	if s.remaining < 0 {
 		return nil, errConfigLimit
 	}
 	return parsed, nil
 }
 
-func parseConfigFile(path string, data []byte) (*configFile, error) {
-	file := &configFile{path: path, size: int64(len(data)), lines: []int{0}}
-	for offset, b := range data {
-		if b == '\n' {
-			file.lines = append(file.lines, offset+1)
-		}
-	}
-	if err := file.validateSyntax(string(data)); err != nil {
-		return nil, err
-	}
-	tree, err := namedconf.Parse(data)
-	if err != nil {
-		return nil, &ConfigError{Source: file.source(0, 0), Err: errConfigSyntax}
-	}
-	file.syntax = tree
-	return file, nil
-}
-
-func (s *configScan) file(ctx context.Context, name string, scope configScope, include int) ([]configStatement, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func (s *configScan) pushFile(name string, include int) error {
 	file, err := s.readFile(name)
 	if err != nil {
-		var diagnostic *ConfigError
-		if errors.As(err, &diagnostic) {
-			return nil, err
-		}
 		if include != 0 {
-			return nil, &ConfigError{Source: s.includes[include-1].Source, Directive: "include", Err: err}
+			return &ConfigError{Source: s.includes[include-1].Source, Directive: "include", Err: err}
 		}
-		return nil, &ConfigError{Source: Source{File: name, Line: 1, Column: 1}, Err: err}
+		return &ConfigError{Source: Source{File: name, Line: 1, Column: 1}, Err: err}
 	}
 	if include == 0 {
 		s.main = file.path
@@ -191,68 +171,75 @@ func (s *configScan) file(ctx context.Context, name string, scope configScope, i
 		s.includes[include-1].Target = file.path
 	}
 	s.active[file.path] = true
-	defer delete(s.active, file.path)
-	return s.walk(ctx, file, file.syntax.Nodes, scope, include)
+	s.inputs = append(s.inputs, configInput{file: file, include: include})
+	return nil
 }
 
-func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedconf.Node, scope configScope, include int) ([]configStatement, error) {
-	var statements []configStatement
-	for _, node := range nodes {
+// next returns the next token in BIND's input stream. A non-nil boundary
+// describes the enclosing scope when the parser is between statements.
+func (s *configScan) next(ctx context.Context, boundary *configScope) (positionedConfigToken, error) {
+	for len(s.inputs) > 0 {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return positionedConfigToken{}, err
 		}
-		stmt, ok := node.(*namedconf.Stmt)
-		if !ok {
-			continue
+		input := &s.inputs[len(s.inputs)-1]
+		token, rest, err := nextConfigToken(input.file.text[input.offset:])
+		pos := configPosition{file: input.file, offset: input.offset + token.offset, include: input.include}
+		if err != nil {
+			return positionedConfigToken{}, pos.problem(err)
 		}
-		current := configStatement{file: file, node: stmt}
-		first, _, _ := nextConfigToken(stmt.HeadRaw)
-		if first.kind == 'w' {
-			current.keyword = strings.ToLower(first.raw)
-		}
-		if current.isInclude(scope.kind) {
-			name, err := current.path()
-			if err != nil {
-				return nil, current.problem(err)
+		if token.kind != 0 {
+			input.offset = len(input.file.text) - len(rest)
+			switch token.kind {
+			case '{':
+				input.depth++
+			case '}':
+				input.depth--
 			}
-			s.includes = append(s.includes, Include{Source: current.source(), Name: name, Parent: include, scope: scope})
-			nested, err := s.file(ctx, name, scope, len(s.includes))
-			if err != nil {
-				return nil, err
+			if input.depth < 0 || input.depth > maxBlockDepth {
+				input.file.fragment = true
 			}
-			statements = append(statements, nested...)
-			continue
+			return positionedConfigToken{configToken: token, pos: pos}, nil
 		}
-		if current.keyword == "directory" && scope.kind == optionsBlock {
-			if err := s.setDirectory(current); err != nil {
-				return nil, current.problem(err)
-			}
+
+		if input.depth != 0 || boundary == nil {
+			input.file.fragment = true
 		}
-		if stmt.HasBlock && !isOpaqueBlock(current.keyword) {
-			childScope := configScope{kind: otherBlock}
-			switch {
-			case current.keyword == "options" && scope.kind == topLevel:
-				childScope.kind = optionsBlock
-			case current.keyword == "view" && scope.kind == topLevel:
-				childScope = configScope{kind: declarationBlock, view: current.source()}
-			case current.keyword == "zone" && (scope.kind == topLevel || scope.kind == declarationBlock):
-				childScope.kind = declarationBlock
-			}
-			body, err := s.walk(ctx, file, stmt.Body, childScope, include)
-			if err != nil {
-				return nil, err
-			}
-			current.body = body
+		if input.include != 0 {
+			include := &s.includes[input.include-1]
+			include.canAppend = boundary != nil && include.scope == *boundary
 		}
-		statements = append(statements, current)
+		delete(s.active, input.file.path)
+		s.inputs = s.inputs[:len(s.inputs)-1]
 	}
-	return statements, nil
+	return positionedConfigToken{}, nil
 }
 
-func (s configStatement) isInclude(scope configScopeKind) bool {
-	// A bare or quoted name in an address match list can be an ACL named
-	// "include". Included files always have a quoted path argument.
-	return s.keyword == "include" && (scope != otherBlock || s.arguments() != "")
+func (s *configScan) includeFile(stmt configStatement, scope configScope) error {
+	name, err := stmt.path()
+	if err != nil {
+		return stmt.problem(err)
+	}
+	s.includes = append(s.includes, Include{
+		Source: stmt.source(), Name: name, Parent: stmt.start.include,
+		scope: scope, resume: stmt.end,
+	})
+	return s.pushFile(name, len(s.includes))
+}
+
+// textBetween reads a clause's head, tail or opaque parameters. In these
+// regions a file may end, but no new include is opened.
+func (s *configScan) textBetween(from, to configPosition) string {
+	if from.include == to.include {
+		return from.file.text[from.offset:to.offset]
+	}
+	var parts []string
+	for from.include != to.include {
+		parts = append(parts, from.file.text[from.offset:])
+		from = s.includes[from.include-1].resume
+	}
+	// In particular, a line comment at EOF ends before the caller resumes.
+	return strings.Join(append(parts, to.file.text[from.offset:to.offset]), "\n")
 }
 
 func (s *configScan) setDirectory(stmt configStatement) error {

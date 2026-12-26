@@ -142,8 +142,12 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 			data.MasterProblem = bindProblemMessage(err, "BindMasterUnavailable")
 		}
 	}
+	readConfig := func(path string) bool { return h.readBindObject(r, access.Configuration, path) }
 	for _, option := range bind.ReadableOptions(zone.EffectiveOptions) {
-		if !h.readBindObject(r, access.Configuration, option.Source.File) {
+		if !option.Source.ArgumentsAllowed(readConfig) {
+			option.Value = ""
+		}
+		if !readConfig(option.Source.File) {
 			option.Source = bind.Source{}
 		}
 		data.Options = append(data.Options, option)

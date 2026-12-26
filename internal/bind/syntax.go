@@ -1,18 +1,34 @@
 package bind
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
 
 // Source locates a configuration statement or parser diagnostic. Offsets and
 // columns count bytes. The line and column are one-based, and End is exclusive.
+// If a statement's delimiters span file occurrences, End equals Offset and
+// Source locates the first token only.
 type Source struct {
 	File   string
 	Offset int
 	End    int
 	Line   int
 	Column int
+
+	argumentFiles []string
+}
+
+// ArgumentsAllowed tests grants for any additional files supplying argument
+// tokens. The caller checks File separately when granting access to the source.
+func (s Source) ArgumentsAllowed(read func(string) bool) bool {
+	for _, path := range s.argumentFiles {
+		if !read(path) {
+			return false
+		}
+	}
+	return true
 }
 
 // ConfigError is a positioned diagnostic from reading or interpreting BIND
@@ -37,65 +53,233 @@ func syntaxError(message string) error {
 	return fmt.Errorf("%w: %s", errConfigSyntax, message)
 }
 
-func (f *configFile) validateSyntax(text string) error {
-	// namedconf intentionally preserves incomplete input as raw text. Check the
-	// statement delimiters before using its tree as a complete inventory.
-	type block struct {
-		open    int
-		pending int
-		keyword string
-		opaque  bool
+const maxBlockDepth = 128
+
+type configScopeKind uint8
+
+const (
+	topLevel configScopeKind = iota
+	optionsBlock
+	declarationBlock
+	otherBlock
+	trailingBlock
+)
+
+type configScope struct {
+	kind configScopeKind
+	view configPosition // view declaration when reading its direct body
+}
+
+type configPosition struct {
+	file    *configFile
+	offset  int
+	include int
+}
+
+func (p configPosition) afterDelimiter() configPosition {
+	p.offset++
+	return p
+}
+
+func (p configPosition) problem(err error) error {
+	return &ConfigError{Source: p.file.source(p.offset, p.offset), Err: err}
+}
+
+type positionedConfigToken struct {
+	configToken
+	pos configPosition
+}
+
+type configStatement struct {
+	start, open, close, end configPosition
+	keyword                 string
+	head, trailing          string
+	opaque                  string
+	argumentFiles           []string
+	body                    []configStatement
+}
+
+func (s configStatement) hasBlock() bool {
+	return s.open.file != nil
+}
+
+func (s configStatement) hasFileRange() bool {
+	return s.end.file != nil && s.start.include == s.end.include &&
+		(!s.hasBlock() || (s.start.include == s.open.include && s.start.include == s.close.include))
+}
+
+func (s configStatement) source() Source {
+	end := s.start.offset
+	if s.hasFileRange() {
+		end = s.end.offset
 	}
-	blocks := []block{{pending: -1}}
-	last := &blocks[0]
-	problem := func(offset int, err error) error {
-		return &ConfigError{Source: f.source(offset, offset), Err: err}
+	source := s.start.file.source(s.start.offset, end)
+	source.argumentFiles = s.argumentFiles
+	return source
+}
+
+func (s configStatement) problem(err error) error {
+	return &ConfigError{Source: s.source(), Directive: s.keyword, Err: err}
+}
+
+func (s configStatement) childScope(parent configScope) configScope {
+	switch {
+	case parent.kind == trailingBlock:
+		return parent
+	case s.keyword == "options" && parent.kind == topLevel:
+		return configScope{kind: optionsBlock}
+	case s.keyword == "view" && parent.kind == topLevel:
+		return configScope{kind: declarationBlock, view: s.start}
+	case s.keyword == "zone" && (parent.kind == topLevel || parent.kind == declarationBlock):
+		return configScope{kind: declarationBlock}
+	default:
+		return configScope{kind: otherBlock}
 	}
-	for len(text) > 0 {
-		token, rest, err := nextConfigToken(text)
-		offset := int(f.size) - len(text) + token.offset
+}
+
+// readBody consumes complete statements until the matching brace (or the
+// end of the entire input at top level). A physical file can end anywhere.
+func (s *configScan) readBody(ctx context.Context, scope configScope, open configPosition, depth int) ([]configStatement, configPosition, error) {
+	var body []configStatement
+	for {
+		token, err := s.next(ctx, &scope)
 		if err != nil {
-			return problem(offset, err)
+			return nil, configPosition{}, err
 		}
 		switch token.kind {
 		case 0:
-			text = rest
-			continue
-		case ';':
-			last.pending = -1
+			if open.file != nil {
+				return nil, configPosition{}, open.problem(syntaxError("unclosed block"))
+			}
+			return body, configPosition{}, nil
 		case '}':
-			if len(blocks) == 1 {
-				return problem(offset, syntaxError("unexpected closing brace"))
+			if open.file == nil {
+				return nil, configPosition{}, token.pos.problem(syntaxError("unexpected closing brace"))
 			}
-			if !last.opaque && last.pending != -1 {
-				return problem(last.pending, syntaxError("statement is missing a semicolon"))
+			return body, token.pos, nil
+		case ';':
+			continue
+		}
+
+		stmt, err := s.readStatement(ctx, token, scope, depth)
+		if err != nil {
+			return nil, configPosition{}, err
+		}
+		if stmt.isInclude(scope.kind) {
+			if err := s.includeFile(stmt, scope); err != nil {
+				return nil, configPosition{}, err
 			}
-			blocks = blocks[:len(blocks)-1]
-			last = &blocks[len(blocks)-1]
-		default:
-			if last.pending == -1 {
-				last.pending = offset
-				last.keyword = token.raw
-			}
-			if token.kind == '{' {
-				const maxBlockDepth = 128
-				if len(blocks) > maxBlockDepth {
-					return problem(offset, syntaxError("blocks are nested too deeply"))
-				}
-				opaque := last.opaque || isOpaqueBlock(strings.ToLower(last.keyword))
-				blocks = append(blocks, block{open: offset, pending: -1, opaque: opaque})
-				last = &blocks[len(blocks)-1]
+			continue
+		}
+		if stmt.keyword == "directory" && scope.kind == optionsBlock {
+			if err := s.setDirectory(stmt); err != nil {
+				return nil, configPosition{}, stmt.problem(err)
 			}
 		}
-		text = rest
+		if scope.kind != trailingBlock {
+			body = append(body, stmt)
+		}
 	}
-	if len(blocks) > 1 {
-		return problem(last.open, syntaxError("unclosed block"))
+}
+
+func (s *configScan) readStatement(ctx context.Context, token positionedConfigToken, scope configScope, depth int) (configStatement, error) {
+	stmt := configStatement{start: token.pos}
+	if token.kind == 'w' {
+		stmt.keyword = strings.ToLower(token.raw)
 	}
-	if last.pending != -1 {
-		return problem(last.pending, syntaxError("statement is missing a semicolon"))
+	for {
+		switch token.kind {
+		case 0, '}':
+			return configStatement{}, stmt.start.problem(syntaxError("statement is missing a semicolon"))
+		case 'w', '"':
+			if !stmt.hasBlock() && token.pos.file != stmt.start.file {
+				paths := stmt.argumentFiles
+				if len(paths) == 0 || paths[len(paths)-1] != token.pos.file.path {
+					stmt.argumentFiles = append(paths, token.pos.file.path)
+				}
+			}
+		case ';':
+			stmt.end = token.pos.afterDelimiter()
+			switch {
+			case !stmt.hasBlock():
+				stmt.head = s.textBetween(stmt.start, token.pos)
+			case isOpaqueBlock(stmt.keyword):
+				stmt.opaque = s.textBetween(stmt.open, token.pos)
+			default:
+				stmt.trailing = s.textBetween(stmt.close.afterDelimiter(), token.pos)
+			}
+			if !stmt.hasFileRange() {
+				stmt.start.file.fragment = true
+				stmt.end.file.fragment = true
+			}
+			return stmt, nil
+		case '{':
+			if depth == maxBlockDepth {
+				return configStatement{}, token.pos.problem(syntaxError("blocks are nested too deeply"))
+			}
+			// Any additional brace groups belong to the statement's trailing
+			// text, as they do in the concrete syntax tree.
+			firstBlock := !stmt.hasBlock()
+			childScope := configScope{kind: trailingBlock}
+			if firstBlock {
+				stmt.open = token.pos
+				stmt.head = s.textBetween(stmt.start, token.pos)
+				if stmt.isInclude(scope.kind) {
+					return configStatement{}, stmt.problem(syntaxError("expected a quoted file path"))
+				}
+				childScope = stmt.childScope(scope)
+			}
+			var body []configStatement
+			var close configPosition
+			var err error
+			if isOpaqueBlock(stmt.keyword) {
+				close, err = s.readOpaqueBlock(ctx, token.pos, depth)
+			} else {
+				body, close, err = s.readBody(ctx, childScope, token.pos, depth+1)
+			}
+			if err != nil {
+				return configStatement{}, err
+			}
+			if firstBlock {
+				stmt.body, stmt.close = body, close
+			}
+		}
+		var err error
+		token, err = s.next(ctx, nil)
+		if err != nil {
+			return configStatement{}, err
+		}
 	}
-	return nil
+}
+
+func (s *configScan) readOpaqueBlock(ctx context.Context, open configPosition, depth int) (configPosition, error) {
+	openings := []configPosition{open}
+	for {
+		token, err := s.next(ctx, nil)
+		if err != nil {
+			return configPosition{}, err
+		}
+		switch token.kind {
+		case 0:
+			return configPosition{}, openings[len(openings)-1].problem(syntaxError("unclosed block"))
+		case '{':
+			if depth+len(openings) == maxBlockDepth {
+				return configPosition{}, token.pos.problem(syntaxError("blocks are nested too deeply"))
+			}
+			openings = append(openings, token.pos)
+		case '}':
+			openings = openings[:len(openings)-1]
+			if len(openings) == 0 {
+				return token.pos, nil
+			}
+		}
+	}
+}
+
+func (s configStatement) isInclude(scope configScopeKind) bool {
+	// A bare or quoted name in an address match list can be an ACL named
+	// "include". Included files always have a quoted path argument.
+	return s.keyword == "include" && scope != trailingBlock && (scope != otherBlock || s.arguments() != "")
 }
 
 // BIND hands these brace-delimited parameters to the module that consumes them.
@@ -189,13 +373,13 @@ func skipTrivia(text string) string {
 }
 
 func (s configStatement) arguments() string {
-	_, args, _ := nextConfigToken(s.node.HeadRaw)
+	_, args, _ := nextConfigToken(s.head)
 	return skipTrivia(args)
 }
 
 func (s configStatement) path() (string, error) {
 	token, rest, err := nextConfigToken(s.arguments())
-	if err != nil || s.node.HasBlock || token.kind != '"' || skipTrivia(rest) != "" || !validPath(token.value()) {
+	if err != nil || s.hasBlock() || token.kind != '"' || skipTrivia(rest) != "" || !validPath(token.value()) {
 		return "", syntaxError("expected a quoted file path")
 	}
 	return token.value(), nil
