@@ -174,14 +174,21 @@ func projectMasterSource(text, revision string) (projectedMasterSource, error) {
 	end := 0
 	for _, span := range spans {
 		visible.WriteString(text[end:span.start])
-		for _, line := range masterSourceLines(text[span.start:span.end]) {
-			if line.key.text != "" {
+		// BIND ends comments at LF. Keep any bare CR inside a
+		// protected value instead of exposing it as an editor newline.
+		for line := range strings.SplitAfterSeq(text[span.start:span.end], "\n") {
+			value, ending := line, ""
+			if withoutLF, ok := strings.CutSuffix(line, "\n"); ok {
+				value = strings.TrimSuffix(withoutLF, "\r")
+				ending = line[len(value):]
+			}
+			if value != "" {
 				visible.WriteString(projection.prefix)
 				visible.WriteString(strconv.Itoa(len(projection.hidden) + 1))
 				visible.WriteByte(']')
-				projection.hidden = append(projection.hidden, hiddenMasterText{text: line.key.text, kind: span.kind})
+				projection.hidden = append(projection.hidden, hiddenMasterText{text: value, kind: span.kind})
 			}
-			visible.WriteString(line.ending)
+			visible.WriteString(ending)
 		}
 		end = span.end
 	}
@@ -298,23 +305,41 @@ func masterSourceReplacements(before, after string) []masterReplacement {
 		positions[old[i].key] = append(positions[old[i].key], i)
 	}
 	var edits []masterReplacement
-	previousOld, previousNext := first, first
-	for i := first; i < nextEnd; i++ {
+	oldStart, nextStart := first, first
+	for oldStart < oldEnd && nextStart < nextEnd {
+		match, line := nearestSourceLineMatch(positions, next[:nextEnd], oldStart, nextStart)
+		if match == -1 {
+			break
+		}
+		if match != oldStart || line != nextStart {
+			edits = append(edits, sourceLineEdit(old, oldStart, match, next[nextStart:line]))
+		}
+		oldStart, nextStart = match+1, line+1
+	}
+	if oldStart != oldEnd || nextStart != nextEnd {
+		edits = append(edits, sourceLineEdit(old, oldStart, oldEnd, next[nextStart:nextEnd]))
+	}
+	return edits
+}
+
+// Prefer the match that skips the fewest lines on both sides. A newly typed
+// line may repeat later in the file, with unchanged lines between the copies.
+func nearestSourceLineMatch(positions map[masterSourceLineKey][]int, next []masterSourceLine, oldStart, nextStart int) (oldIndex, nextIndex int) {
+	oldIndex, nextIndex = -1, -1
+	distance, balance := len(next), 0
+	for i := nextStart; i < len(next) && i-nextStart <= distance; i++ {
 		matches := positions[next[i].key]
-		j := sort.SearchInts(matches, previousOld)
+		j := sort.SearchInts(matches, oldStart)
 		if j == len(matches) {
 			continue
 		}
-		match := matches[j]
-		if match != previousOld || i != previousNext {
-			edits = append(edits, sourceLineEdit(old, previousOld, match, next[previousNext:i]))
+		removed, added := matches[j]-oldStart, i-nextStart
+		cost, paired := removed+added, min(removed, added)
+		if oldIndex == -1 || cost < distance || cost == distance && paired > balance {
+			oldIndex, nextIndex, distance, balance = matches[j], i, cost, paired
 		}
-		previousOld, previousNext = match+1, i+1
 	}
-	if previousOld != oldEnd || previousNext != nextEnd {
-		edits = append(edits, sourceLineEdit(old, previousOld, oldEnd, next[previousNext:nextEnd]))
-	}
-	return edits
+	return oldIndex, nextIndex
 }
 
 func sourceLineEdit(old []masterSourceLine, start, end int, lines []masterSourceLine) masterReplacement {

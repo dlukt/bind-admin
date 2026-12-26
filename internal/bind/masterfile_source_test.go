@@ -121,3 +121,31 @@ func TestMasterSourceMasksCannotBecomeVisibleData(t *testing.T) {
 		t.Fatalf("round trip = %q, %v", restored, err)
 	}
 }
+
+func TestMasterSourcePreservesBareCarriageReturnInComment(t *testing.T) {
+	const original = "host A 192.0.2.1 ; private first part\rprivate second part\r\n"
+	projected, err := projectMasterSource(original, "testrevision012345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(projected.text, "\n") != 1 || strings.Contains(projected.text, "private") {
+		t.Fatalf("source projection = %q", projected.text)
+	}
+	updated := strings.Replace(projected.text, "192.0.2.1", "192.0.2.2", 1)
+	restored, err := projected.restore(updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual, want := spliceMasterText(original, masterSourceReplacements(original, restored)), strings.Replace(original, "192.0.2.1", "192.0.2.2", 1); actual != want {
+		t.Fatalf("source changed protected comment bytes: %q, want %q", actual, want)
+	}
+}
+
+func TestMasterSourcePreservesLinesBetweenRepeatedText(t *testing.T) {
+	const original = "first A 192.0.2.1\nkeep A 192.0.2.2\r\nrepeated A 192.0.2.3\nlast A 192.0.2.4\n"
+	const submitted = "repeated A 192.0.2.3\nkeep A 192.0.2.2\nrepeated A 192.0.2.3\nlast A 192.0.2.5\n"
+	const want = "repeated A 192.0.2.3\nkeep A 192.0.2.2\r\nrepeated A 192.0.2.3\nlast A 192.0.2.5\n"
+	if actual := spliceMasterText(original, masterSourceReplacements(original, submitted)); actual != want {
+		t.Fatalf("source changed bytes between edits: %q, want %q", actual, want)
+	}
+}
