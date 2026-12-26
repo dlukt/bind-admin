@@ -72,6 +72,7 @@ type ZoneFilter struct {
 }
 
 type ZonesData struct {
+	CanEdit bool
 	Filter  ZoneFilter
 	Problem BindProblem
 	Views   []string
@@ -87,6 +88,7 @@ type ZoneRow struct {
 }
 
 type ZoneDetailsData struct {
+	Records       *ZoneRecordsData
 	Zone          ZoneRow
 	InView        ZoneRow
 	Status        bind.ZoneStatus

@@ -23,6 +23,31 @@ type RRsetKey struct {
 	Covers uint16
 }
 
+// NewRRsetKey parses editable RRset identity using the zone apex as the
+// default origin. coveredType applies to SIG and RRSIG.
+func NewRRsetKey(zone ZoneID, owner, recordType, coveredType string) (RRsetKey, error) {
+	name, err := masterName(owner, zone.Name)
+	if err != nil {
+		return RRsetKey{}, err
+	}
+	if !dns.IsSubDomain(zone.Name, name) {
+		return RRsetKey{}, ErrZoneMembership
+	}
+	typ, ok := masterType(recordType)
+	if !ok || !validMasterType(typ) {
+		return RRsetKey{}, ErrRRsetChange
+	}
+	key := RRsetKey{Owner: name, Type: typ}
+	if typ == dns.TypeSIG || typ == dns.TypeRRSIG {
+		if key.Covers, ok = masterType(coveredType); !ok || !validMasterType(key.Covers) {
+			return RRsetKey{}, ErrRRsetChange
+		}
+	} else if coveredType != "" {
+		return RRsetKey{}, ErrRRsetChange
+	}
+	return key, nil
+}
+
 // RRsetRecord contains a parsed record and its position in the file. A
 // generated record refers to the $GENERATE directive that produced it.
 type RRsetRecord struct {
@@ -30,6 +55,9 @@ type RRsetRecord struct {
 	Source    Source
 	Generated bool
 }
+
+// RData returns the parsed record data in masterfile presentation format.
+func (record RRsetRecord) RData() string { return rrPresentationData(record.RR) }
 
 type RRset struct {
 	RRsetKey

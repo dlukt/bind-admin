@@ -29,7 +29,14 @@ type DraftApplication struct {
 	Validation    DraftValidation
 	Conflict      *DraftPreview
 	Activation    *DraftActivation
+
+	conflictDraft *Draft
 }
+
+// ConflictDraft is the validated server-side snapshot behind Conflict.
+// It can be offered for a fresh confirmation without proposing again against
+// potentially different files.
+func (a DraftApplication) ConflictDraft() *Draft { return a.conflictDraft }
 
 // ApplyDraft checks and installs the candidate while holding the instance lock.
 // A stale draft returns a new preview when the requested edits still apply.
@@ -72,6 +79,9 @@ func (b *Instance) applyDraft(ctx context.Context, draft *Draft, activate bool) 
 		preview.Validation, proposalErr = b.ValidateDraft(ctx, current)
 	}
 	result.Conflict = &preview
+	if proposalErr == nil && preview.Validation.Passed() {
+		result.conflictDraft = current
+	}
 	return result, errors.Join(err, proposalErr)
 }
 

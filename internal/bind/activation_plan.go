@@ -134,7 +134,7 @@ func activationMaster(ctx context.Context, inputs *candidateInputs, inventory *I
 		source := id
 		if zone.InView != nil {
 			source = *zone.InView
-		} else if !isStaticPrimary(zone) {
+		} else if !zone.IsStaticPrimary() {
 			continue
 		}
 		master, err := inventory.staticPrimary(source)

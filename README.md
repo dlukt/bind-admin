@@ -313,6 +313,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test` | Generate templ and run the Go tests |
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
+| `make test-bind-browser` | Drive the static-zone workflow in Chromium against BIND on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -338,6 +339,10 @@ make test-bind BIND_TEST_VARIANT=isc
 Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and RNDC on `127.0.0.1:19530`. A temporary filesystem holds the working files and the per-run RNDC key.
 
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
+
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The test verifies SOA and record answers through the appropriate view and checks the zone table and download as a reader with an individual zone grant.
+
+An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class.
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 

@@ -1,0 +1,281 @@
+package pages
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ ZoneDeclaration(page layouts.ApplicationPage, data ZoneDeclarationData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			<a href="/zones" class="bind-link">{ page.Locale.Text("BindZoneBack") }</a>
+		</div>
+		<div class="bind-stack">
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else {
+				<form class="bind-panel bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit } data-on:input="$_zoneDraftChanged = true">
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					if data.Import {
+						<input type="hidden" name="editor" value="import"/>
+					} else {
+						<input type="hidden" name="editor" value="create"/>
+					}
+					<div class="bind-fields">
+						@zoneInput(page.Locale, "name", "BindZoneName", true)
+						<div class="bind-field">
+							<label for="zone-form-view">{ page.Locale.Text("BindZoneViewClass") }</label>
+							<select id="zone-form-view" name="view-class" required>
+								for _, view := range data.Views {
+									<option value={ zoneViewOption(view) }>{ view.Name } · { view.Class }</option>
+								}
+							</select>
+						</div>
+					</div>
+					<div class="bind-fields">
+						if data.Import {
+							@zoneInput(page.Locale, "master-file", "BindZoneExistingMaster", true)
+						} else {
+							@zoneInput(page.Locale, "master-file", "BindZoneNewMaster", true)
+						}
+						@zoneInput(page.Locale, "config-path", "BindZoneConfigPath", false)
+					</div>
+					<p class="bind-note">
+						if data.Import {
+							{ page.Locale.Text("BindZoneImportPaths") }
+						} else {
+							{ page.Locale.Text("BindZoneCreatePaths") }
+						}
+					</p>
+					if !data.Import {
+						<div class="bind-fields">
+							@zoneInput(page.Locale, "nameserver", "BindZoneNameserver", true)
+							@zoneInput(page.Locale, "contact", "BindZoneSOAContact", true)
+							@zoneInput(page.Locale, "address", "BindZoneNameserverAddress", false)
+						</div>
+						<p class="bind-note">{ page.Locale.Text("BindZoneNewApexHelp") }</p>
+					}
+					@draftPreviewButton(page.Locale, "BindDraftPreviewAction")
+				</form>
+				@draftFeedback(page.Locale)
+				@DraftPreviewResult(page.Locale, DraftPageData{})
+			}
+		</div>
+	}
+}
+
+templ zoneInput(locale localize.Locale, field, label string, required bool) {
+	<div class="bind-field">
+		<label for={ "zone-form-" + field }>{ locale.Text(label) }</label>
+		@input.Input(input.Props{ID: "zone-form-" + field, Name: field, Required: required, Attributes: templ.Attributes{"spellcheck": "false", "autocomplete": "off"}})
+	</div>
+}
+
+templ zoneIdentity(id bind.ZoneID) {
+	<input type="hidden" name="name" value={ id.Name }/>
+	<input type="hidden" name="view" value={ id.View }/>
+	<input type="hidden" name="class" value={ id.Class }/>
+}
+
+templ zoneRemoveForm(page layouts.ApplicationPage, zone ZoneRow) {
+	<details class="bind-panel bind-remove">
+		<summary class="bind-link">{ page.Locale.Text("BindZoneRemove") }</summary>
+		<form class="bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit }>
+			<input type="hidden" name="csrf" value={ page.CSRF }/>
+			<input type="hidden" name="editor" value="remove"/>
+			@zoneIdentity(zone.ID)
+			<p class="bind-note"><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { page.Locale.Text("BindDraftEffect.remove") }</p>
+			@draftPreviewButton(page.Locale, "BindZonePreviewRemoval")
+		</form>
+	</details>
+}
+
+templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
+	<section class="bind-panel bind-stack" aria-labelledby="bind-rrsets-title">
+		<div class="bind-panel-heading">
+			<h2 id="bind-rrsets-title">{ locale.Text("BindRRsets") }</h2>
+			if data.ExportURL != "" {
+				<a id="zone-export" class="bind-link" href={ templ.SafeURL(data.ExportURL) }>{ locale.Text("BindZoneExport") }</a>
+			}
+		</div>
+		if data.Problem.Message != "" {
+			@bindIssue(locale, data.Problem)
+		} else {
+			<form class="bind-record-search" action={ layouts.ZoneDetailPath } method="get" role="search" aria-label={ locale.Text("BindRRsetSearch") } data-dsx-navigate="navigationURL">
+				@zoneIdentity(zone.ID)
+				<input type="hidden" name="type" value={ zone.Type }/>
+				@bindSearch(locale, "rrset-query", "BindRRsetSearch", data.Query)
+				<div class="bind-actions">
+					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline}) {
+						{ locale.Text("BindApplyFilters") }
+					}
+					if data.Query != "" {
+						<a class="bind-link" href={ templ.SafeURL(zone.URL) }>{ locale.Text("BindClearFilters") }</a>
+					}
+					@bindNavigationStatus(locale)
+				</div>
+			</form>
+			<p class="bind-note" role="status"><strong>{ strconv.Itoa(data.Total) }</strong> { locale.Text("BindRRsetResultCount") }</p>
+			if len(data.Rows) > 0 {
+				<div class="bind-table-region" tabindex="0" role="region" aria-labelledby="bind-rrsets-title">
+					<table class="bind-table bind-rrset-table">
+						<thead>
+							<tr>
+								<th scope="col">{ locale.Text("BindRRsetOwner") }</th>
+								<th scope="col">{ locale.Text("BindRRsetType") }</th>
+								<th scope="col">TTL</th>
+								<th scope="col">RDATA</th>
+								if data.CanEdit {
+									<th scope="col">{ locale.Text("BindRRsetSelect") }</th>
+								}
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range data.Rows {
+								<tr>
+									<th scope="row"><code>{ row.Owner }</code></th>
+									<td><code>{ row.TypeName() }</code></td>
+									<td><code>{ strconv.FormatUint(uint64(row.TTL), 10) }</code></td>
+									<td>
+										for _, rdata := range row.RData {
+											<code>{ rdata }</code>
+										}
+									</td>
+									if data.CanEdit {
+										<td>
+											<input type="checkbox" name="rrset" form="zone-rrset-selection" value={ row.FormKey() } aria-label={ locale.Text("BindRRsetSelect") + " " + row.Owner + " " + row.TypeName() }/>
+										</td>
+									}
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+			<div class="bind-panel-heading">
+				if data.CanEdit {
+					<form id="zone-rrset-selection" action={ layouts.ZoneRecordsPath } method="get">
+						@zoneIdentity(zone.ID)
+						<input type="hidden" name="type" value={ zone.Type }/>
+						@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+							{ locale.Text("BindRRsetEdit") }
+						}
+					</form>
+				}
+				if data.PrevURL != "" || data.NextURL != "" {
+					<nav class="bind-actions" aria-label={ locale.Text("BindRRsetPagination") }>
+						if data.PrevURL != "" {
+							<a rel="prev" class="bind-link" href={ templ.SafeURL(data.PrevURL + "#bind-rrsets-title") }>{ locale.Text("BindRRsetPrevious") }</a>
+						}
+						if data.NextURL != "" {
+							<a rel="next" class="bind-link" href={ templ.SafeURL(data.NextURL + "#bind-rrsets-title") }>{ locale.Text("BindRRsetNext") }</a>
+						}
+					</nav>
+				}
+			</div>
+		}
+	</section>
+}
+
+templ RRsetEditor(page layouts.ApplicationPage, data RRsetEditorData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ page.Title() }</h1>
+				<p class="bind-note"><code>{ data.Zone.ID.Name } · { data.Zone.ID.View } · { data.Zone.ID.Class }</code></p>
+			</div>
+			<a href={ templ.SafeURL(data.Zone.URL) } class="bind-link">{ page.Locale.Text("BindZoneBackToDetail") }</a>
+		</div>
+		<div class="bind-stack">
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else {
+				<form class="bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit } data-on:input="$_zoneDraftChanged = true">
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					<input type="hidden" name="editor" value="rrsets"/>
+					@zoneIdentity(data.Zone.ID)
+					<p class="bind-note" id="rrset-editor-help">{ page.Locale.Text("BindRRsetEditorHelp") }</p>
+					for i, row := range data.Rows {
+						<section class="bind-panel bind-stack" aria-labelledby={ rrsetField(i, "title") }>
+							<h2 id={ rrsetField(i, "title") }><code>{ row.Owner } · { row.TypeName() }</code></h2>
+							@rrsetEditorFields(page.Locale, row, i)
+						</section>
+					}
+					for n := range NewRRsetRows {
+						<details class="bind-panel bind-add-rrset" open?={ n == 0 && len(data.Rows) == 0 }>
+							<summary>{ page.Locale.Text("BindRRsetAdd") } { strconv.Itoa(n + 1) }</summary>
+							<div class="bind-stack">
+								@rrsetEditorFields(page.Locale, RRsetRow{TTL: 300}, len(data.Rows)+n)
+							</div>
+						</details>
+					}
+					@draftPreviewButton(page.Locale, "BindDraftPreviewAction")
+				</form>
+				@draftFeedback(page.Locale)
+				@DraftPreviewResult(page.Locale, DraftPageData{})
+			}
+		</div>
+	}
+}
+
+templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
+	<input type="hidden" name="rrset-row" value={ strconv.Itoa(index) }/>
+	if row.Owner != "" {
+		<input type="hidden" name={ rrsetField(index, "original") } value={ row.FormKey() }/>
+	}
+	<div class="bind-fields">
+		<div class="bind-field">
+			<label for={ rrsetField(index, "owner") }>{ locale.Text("BindRRsetOwner") }</label>
+			@input.Input(input.Props{ID: rrsetField(index, "owner"), Name: rrsetField(index, "owner"), Value: row.Owner, Attributes: templ.Attributes{"spellcheck": "false"}})
+		</div>
+		<div class="bind-field">
+			<label for={ rrsetField(index, "type") }>{ locale.Text("BindRRsetType") }</label>
+			@input.Input(input.Props{ID: rrsetField(index, "type"), Name: rrsetField(index, "type"), Value: rrsetEditorType(row), Attributes: templ.Attributes{"spellcheck": "false"}})
+		</div>
+		<div class="bind-field">
+			<label for={ rrsetField(index, "ttl") }>TTL</label>
+			@input.Input(input.Props{ID: rrsetField(index, "ttl"), Name: rrsetField(index, "ttl"), Type: "number", Value: strconv.FormatUint(uint64(row.TTL), 10), Attributes: templ.Attributes{"min": "0", "max": "2147483647", "step": "1"}})
+		</div>
+	</div>
+	<div class="bind-field">
+		<label for={ rrsetField(index, "rdata") }>RDATA</label>
+		<textarea rows="3" name={ rrsetField(index, "rdata") } id={ rrsetField(index, "rdata") } spellcheck="false" aria-describedby="rrset-editor-help">{ strings.Join(row.RData, "\n") }</textarea>
+	</div>
+	if row.Owner != "" {
+		<label class="bind-choice">
+			<input type="checkbox" name={ rrsetField(index, "remove") } value="yes"/>
+			{ locale.Text("BindRRsetRemove") }
+		</label>
+	}
+}
+
+templ draftPreviewButton(locale localize.Locale, label string) {
+	<div class="bind-actions">
+		@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-attr:disabled": "$_zonePreviewBusy || $_zoneActivateBusy"}}) {
+			{ locale.Text(label) }
+		}
+	</div>
+}
+
+templ draftFeedback(locale localize.Locale) {
+	<p
+		class="bind-note bind-navigation-status"
+		role="status"
+		aria-live="polite"
+		data-signals:_zone-preview-busy="false"
+		data-signals:_zone-activate-busy="false"
+		data-signals:_zone-draft-changed="false"
+		data-signals:_zone-draft-request-failed="false"
+		data-previewing={ locale.Text("BindDraftPreviewing") }
+		data-applying={ locale.Text("BindDraftActivating") }
+		data-failed={ locale.Text("BindDraftRequestFailed") }
+		data-on:datastar-fetch={ draftFeedbackEvent }
+	></p>
+}

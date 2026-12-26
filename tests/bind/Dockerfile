@@ -8,6 +8,11 @@ RUN apt-get update \
     && rm -f /etc/bind/rndc.key \
     && rm -rf /var/lib/apt/lists/*
 
+FROM trixie AS trixie-browser
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM base AS isc-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

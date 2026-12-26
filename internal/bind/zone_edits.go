@@ -147,7 +147,7 @@ func (b *Instance) ProposeZoneRemove(ctx context.Context, id ZoneID) (ZoneDeclar
 func (i *Inventory) staticPrimary(id ZoneID) (Zone, error) {
 	matches := i.FindZones(id)
 	for _, zone := range matches {
-		if isStaticPrimary(zone) {
+		if zone.IsStaticPrimary() {
 			return zone, nil
 		}
 	}
@@ -190,7 +190,9 @@ func (b *Instance) removePrimary(ctx context.Context, inv *Inventory, zone Zone)
 	}, nil
 }
 
-func isStaticPrimary(zone Zone) bool {
+// IsStaticPrimary reports whether BIND manages this file-backed primary
+// without dynamic updates or inline signing.
+func (zone Zone) IsStaticPrimary() bool {
 	if zone.Type != namedzone.ZonePrimary || zone.MasterFile == nil {
 		return false
 	}

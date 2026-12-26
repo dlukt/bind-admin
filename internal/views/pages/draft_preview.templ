@@ -3,92 +3,119 @@ package pages
 import (
 	"strconv"
 
+	"github.com/dlukt/bind-admin/components/button"
 	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/localize"
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
-const DraftPreviewID = "bind-draft-preview"
-
-templ DraftPreview(page layouts.ApplicationPage, preview bind.DraftPreview, problem BindProblem) {
+templ DraftPreview(page layouts.ApplicationPage, data DraftPageData) {
 	@layouts.Application(page) {
 		<h1>{ page.Title() }</h1>
-		@DraftPreviewResult(page.Locale, preview, problem)
+		@draftFeedback(page.Locale)
+		@DraftPreviewResult(page.Locale, data)
 	}
 }
 
-templ DraftPreviewResult(locale localize.Locale, preview bind.DraftPreview, problem BindProblem) {
-	<div id={ DraftPreviewID } class="bind-stack bind-draft" aria-live="polite">
-		if problem.Message != "" {
-			@bindIssue(locale, problem)
+templ DraftPreviewResult(locale localize.Locale, data DraftPageData) {
+	<div id={ DraftPreviewID } class="bind-stack bind-draft" tabindex="-1" aria-label={ locale.Text("BindDraftPreview") } role="region">
+		if data.Problem.Message != "" {
+			@bindIssue(locale, data.Problem)
 		}
-		if len(preview.Validation.Checks) > 0 {
-			@draftValidation(locale, preview.Validation)
+		if data.Failure != nil {
+			@draftFailure(locale, data.Failure)
 		}
-		if len(preview.Files) == 0 && problem.Message == "" {
-			<p class="application-empty" role="status">{ locale.Text("BindDraftNoChanges") }</p>
+		if data.Activation != nil {
+			@draftActivation(locale, data.TransactionID, data.Activation)
+		} else if data.TransactionID != "" {
+			<p class="bind-note">{ locale.Text("BindDraftTransaction") } <code>{ data.TransactionID }</code></p>
 		}
-		if len(preview.Files) > 0 {
-			<section class="bind-panel" aria-labelledby="draft-actions-title">
-				<h2 id="draft-actions-title">{ locale.Text("BindDraftActions") }</h2>
-				<ul>
-					if preview.Reconfigure {
-						<li><code>rndc reconfig</code></li>
-					}
-					for _, zone := range preview.Reload {
-						<li><code>rndc reload</code> · <code>{ zone.Name } · { zone.View } · { zone.Class }</code></li>
-					}
-				</ul>
-			</section>
-			<section class="bind-panel" aria-labelledby="draft-views-title">
-				<h2 id="draft-views-title">{ locale.Text("BindDraftViews") }</h2>
-				<ul>
-					for _, view := range preview.Views {
-						<li><code>{ view.Name } · { view.Class }</code></li>
-					}
-				</ul>
-			</section>
-			<section class="bind-panel" aria-labelledby="draft-zones-title">
-				<h2 id="draft-zones-title">{ locale.Text("BindDraftZones") }</h2>
-				<ul>
-					for _, zone := range preview.Zones {
-						<li>
-							<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
-							if zone.Declaration != "" {
-								<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
-							}
-							if zone.SerialRelevant {
-								<span class="bind-note">
-									if zone.ActiveSerial != nil {
-										{ locale.Text("BindLoadedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ActiveSerial), 10) }</code>
-									} else {
-										{ locale.Text("BindDraftSerialUnavailable") }
-									}
-								</span>
-							}
-							if zone.ProposedSerial != nil {
-								<span class="bind-note">
-									{ locale.Text("BindDraftProposedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ProposedSerial), 10) }</code>
-								</span>
-							}
-						</li>
-					}
-				</ul>
-			</section>
-			<section class="bind-panel" aria-labelledby="draft-files-title">
-				<h2 id="draft-files-title">{ locale.Text("BindDraftDiff") }</h2>
-				for _, file := range preview.Files {
-					<h3><code>{ file.Path }</code></h3>
-					if file.Text != "" {
-						<pre class="bind-draft-diff" tabindex="0" aria-label={ file.Path }><code>{ file.Text }</code></pre>
-					}
-					if file.Truncated {
-						<p class="bind-note">{ locale.Text("BindDraftDiffTruncated") }</p>
-					}
+		if data.Preview != nil {
+			@draftPreviewPanels(locale, *data.Preview, data.Problem.Message == "" && data.Activation == nil)
+			if data.Confirmation != "" {
+				@draftConfirmation(locale, data)
+			}
+		}
+		if data.ZoneURL != "" || data.BackURL != "" {
+			<div class="bind-actions">
+				if data.ZoneURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.ZoneURL) }>{ locale.Text("BindDraftOpenZone") }</a>
 				}
-			</section>
+				if data.BackURL != "" && data.BackURL != data.ZoneURL {
+					<a class="bind-link" href={ templ.SafeURL(data.BackURL) }>{ locale.Text("BindDraftBack") }</a>
+				}
+			</div>
 		}
 	</div>
+}
+
+templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empty bool) {
+	if len(preview.Validation.Checks) > 0 {
+		@draftValidation(locale, preview.Validation)
+	}
+	if len(preview.Files) == 0 && empty {
+		<p class="application-empty" role="status">{ locale.Text("BindDraftNoChanges") }</p>
+	}
+	if len(preview.Files) > 0 {
+		<section class="bind-panel" aria-labelledby="draft-actions-title">
+			<h2 id="draft-actions-title">{ locale.Text("BindDraftActions") }</h2>
+			<ul>
+				if preview.Reconfigure {
+					<li><code>rndc reconfig</code></li>
+				}
+				for _, zone := range preview.Reload {
+					<li><code>rndc reload</code> · <code>{ zone.Name } · { zone.View } · { zone.Class }</code></li>
+				}
+			</ul>
+		</section>
+		<section class="bind-panel" aria-labelledby="draft-views-title">
+			<h2 id="draft-views-title">{ locale.Text("BindDraftViews") }</h2>
+			<ul>
+				for _, view := range preview.Views {
+					<li><code>{ view.Name } · { view.Class }</code></li>
+				}
+			</ul>
+		</section>
+		<section class="bind-panel" aria-labelledby="draft-zones-title">
+			<h2 id="draft-zones-title">{ locale.Text("BindDraftZones") }</h2>
+			<ul>
+				for _, zone := range preview.Zones {
+					<li>
+						<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
+						if zone.Declaration != "" {
+							<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
+						}
+						if zone.SerialRelevant {
+							<span class="bind-note">
+								if zone.ActiveSerial != nil {
+									{ locale.Text("BindLoadedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ActiveSerial), 10) }</code>
+								} else {
+									{ locale.Text("BindDraftSerialUnavailable") }
+								}
+							</span>
+						}
+						if zone.ProposedSerial != nil {
+							<span class="bind-note">
+								{ locale.Text("BindDraftProposedSerial") } <code>{ strconv.FormatUint(uint64(*zone.ProposedSerial), 10) }</code>
+							</span>
+						}
+					</li>
+				}
+			</ul>
+		</section>
+		<section class="bind-panel" aria-labelledby="draft-files-title">
+			<h2 id="draft-files-title">{ locale.Text("BindDraftDiff") }</h2>
+			for _, file := range preview.Files {
+				<h3><code>{ file.Path }</code></h3>
+				if file.Text != "" {
+					<pre class="bind-draft-diff" tabindex="0" aria-label={ file.Path }><code>{ file.Text }</code></pre>
+				}
+				if file.Truncated {
+					<p class="bind-note">{ locale.Text("BindDraftDiffTruncated") }</p>
+				}
+			}
+		</section>
+	}
 }
 
 templ draftValidation(locale localize.Locale, validation bind.DraftValidation) {
@@ -126,4 +153,152 @@ templ draftValidation(locale localize.Locale, validation bind.DraftValidation) {
 			}
 		</ul>
 	</section>
+}
+
+templ draftConfirmation(locale localize.Locale, data DraftPageData) {
+	<p class="bind-note" hidden data-attr:hidden="!$_zoneDraftChanged" role="status">{ locale.Text("BindDraftPreviewChanged") }</p>
+	<section class="bind-panel bind-stack" aria-labelledby="draft-confirm-title" data-attr:hidden="$_zoneDraftChanged">
+		<h2 id="draft-confirm-title">{ locale.Text("BindDraftConfirmTitle") }</h2>
+		<ul class="bind-files">
+			for _, zone := range data.Preview.Zones {
+				<li><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { draftEffect(locale, zone.Declaration) }</li>
+			}
+		</ul>
+		<form action={ layouts.DraftActivatePath } method="post" data-zone-draft-request="activate" data-indicator="_zoneActivateBusy" data-on:submit__prevent={ activateDraftSubmit }>
+			<input type="hidden" name="csrf" value={ data.CSRF }/>
+			<input type="hidden" name="draft" value={ data.Confirmation }/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: draftButton(draftRemovesZone(data.Preview)), Attributes: templ.Attributes{"data-attr:disabled": "$_zonePreviewBusy || $_zoneActivateBusy || $_zoneDraftChanged"}}) {
+				{ locale.Text("BindDraftConfirm") }
+			}
+		</form>
+	</section>
+}
+
+templ draftActivation(locale localize.Locale, transaction string, activation *bind.DraftActivation) {
+	<section class="bind-panel bind-stack" aria-labelledby="draft-activation-title">
+		<h2 id="draft-activation-title">{ locale.Text("BindDraftResult") }</h2>
+		<p role="status" data-activation-outcome={ activation.Outcome }>{ locale.Text("BindDraftOutcome." + activation.Outcome) }</p>
+		<dl class="bind-facts">
+			<div>
+				<dt>{ locale.Text("BindDraftFileState") }</dt>
+				<dd>{ locale.Text("BindDraftFileState." + activation.FileState) }</dd>
+			</div>
+			<div>
+				<dt>{ locale.Text("BindDraftTransaction") }</dt>
+				<dd><code>{ transaction }</code></dd>
+			</div>
+		</dl>
+		if activation.Failure != nil {
+			@draftFailure(locale, activation.Failure)
+		}
+		@draftObservations(locale, "BindDraftBefore", activation.Before)
+		@draftObservations(locale, "BindDraftAttempted", activation.Attempted)
+		@draftObservations(locale, "BindDraftRestored", activation.Restored)
+		if activation.Recovery != nil {
+			@draftRecovery(locale, activation.Recovery)
+		}
+	</section>
+}
+
+templ draftFailure(locale localize.Locale, failure *bind.DraftActivationError) {
+	<p class="bind-note">
+		{ locale.Text("BindDraftFailedOperation") } <code>{ failure.Operation }</code>
+		if failure.Zone.Name != "" {
+			· <code>{ failure.Zone.Name } · { failure.Zone.View } · { failure.Zone.Class }</code>
+		}
+		if failure.Path != "" {
+			· <code>{ failure.Path }</code>
+		}
+	</p>
+}
+
+templ draftObservations(locale localize.Locale, label string, observations []bind.DraftZoneObservation) {
+	if len(observations) > 0 {
+		<div class="bind-table-region" tabindex="0" role="region" aria-label={ locale.Text(label) }>
+			<table class="bind-table">
+				<caption>{ locale.Text(label) }</caption>
+				<thead>
+					<tr>
+						<th scope="col">{ locale.Text("BindZoneName") }</th>
+						<th scope="col">RNDC</th>
+						<th scope="col">{ locale.Text("BindLoadedSerial") }</th>
+						<th scope="col">{ locale.Text("BindDraftDNSSerial") }</th>
+						<th scope="col">{ locale.Text("BindDraftDNSVerified") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, seen := range observations {
+						<tr>
+							<th scope="row"><code>{ seen.Zone.Name } · { seen.Zone.View } · { seen.Zone.Class }</code></th>
+							<td>{ locale.Text("BindDraftControl." + seen.ControlState) }</td>
+							<td>{ draftSerial(seen.LoadedSerial) }</td>
+							<td>{ draftSerial(seen.DNSSerial) }</td>
+							<td>{ boolLabel(locale, seen.DNSVerified) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+}
+
+templ draftRecovery(locale localize.Locale, recovery *bind.DraftRecovery) {
+	<div class="bind-stack">
+		<h3>{ locale.Text("BindDraftRecovery") }</h3>
+		<p>{ locale.Text("BindDraftRecoveryReview") } <code>{ recovery.Directory }</code></p>
+		if recovery.Failure != nil {
+			@draftFailure(locale, recovery.Failure)
+		}
+		<ol class="bind-stack">
+			if len(recovery.Files) > 0 {
+				<li>
+					{ locale.Text("BindDraftRecoveryFiles") }
+					<ul>
+						for _, file := range recovery.Files {
+							<li>
+								<code>{ file.Path }</code> ·
+								if file.Remove {
+									{ locale.Text("BindDraftRecoveryRemoveFile") }
+								} else {
+									{ locale.Text("BindDraftRecoveryFrom") } <code>{ file.RestoreImage }</code>
+								}
+							</li>
+						}
+					</ul>
+				</li>
+			}
+			if recovery.Reconfigure || len(recovery.Reload) > 0 {
+				<li>
+					{ locale.Text("BindDraftRecoveryReload") }
+					<ul>
+						if recovery.Reconfigure {
+							<li><code>rndc reconfig</code></li>
+						}
+						for _, zone := range recovery.Reload {
+							<li><code>rndc reload</code> · <code>{ zone.Name } · { zone.View } · { zone.Class }</code></li>
+						}
+					</ul>
+				</li>
+			}
+			if len(recovery.Zones) > 0 {
+				<li>
+					{ locale.Text("BindDraftRecoveryVerify") }
+					<ul>
+						for _, zone := range recovery.Zones {
+							<li>
+								<code>{ zone.Zone.Name } · { zone.Zone.View } · { zone.Zone.Class }</code> ·
+								if zone.OriginallyAbsent {
+									{ locale.Text("BindDraftControl.absent") }
+								} else if zone.RestoreSerial != nil {
+									{ locale.Text("BindDraftRecoverySerial") } <code>{ draftSerial(zone.RestoreSerial) }</code>
+								} else {
+									{ locale.Text("BindDraftRecoveryComputeSerial") }
+								}
+							</li>
+						}
+					</ul>
+				</li>
+			}
+		</ol>
+	</div>
 }

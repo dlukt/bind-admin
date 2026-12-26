@@ -42,7 +42,7 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+layouts.ZoneDetailPath, h.authorize(endpoint{
 		rule: sectionAccess["/zones"], action: journal.ViewPage,
 	}, h.zoneDetail))
-	mux.HandleFunc("POST "+draftPreviewPath, h.authorize(draftPreviewAccess, h.previewDraft))
+	h.registerZoneWorkflow(mux)
 	h.registerAdministration(mux)
 	h.registerSystemd(mux)
 

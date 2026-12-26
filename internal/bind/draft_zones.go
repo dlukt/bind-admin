@@ -134,7 +134,7 @@ func (d *draftBuilder) masterDependents(ctx context.Context, affected map[ZoneID
 		if err != nil {
 			continue
 		}
-		if !isStaticPrimary(zone) {
+		if !zone.IsStaticPrimary() {
 			nonStatic[path.absolute()] = true
 			continue
 		}

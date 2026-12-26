@@ -3,13 +3,24 @@ package pages
 import (
 	"strconv"
 
+	"github.com/dlukt/bind-admin/components/button"
 	"github.com/dlukt/bind-admin/internal/localize"
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
 templ Zones(page layouts.ApplicationPage, data ZonesData) {
 	@layouts.Application(page) {
-		<h1>{ page.Title() }</h1>
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			if data.CanEdit {
+				<div class="bind-actions">
+					<a class="bind-link" href={ layouts.ZoneImportPath }>{ page.Locale.Text("BindZoneImport") }</a>
+					@button.Button(button.Props{Href: layouts.ZoneCreatePath}) {
+						{ page.Locale.Text("BindZoneCreate") }
+					}
+				</div>
+			}
+		</div>
 		<form class="bind-filters" action="/zones" method="get" role="search" aria-label={ page.Locale.Text("BindZoneFilters") } data-dsx-navigate="navigationURL">
 			<div class="bind-fields">
 				@bindSearch(page.Locale, "zone-query", "BindZoneSearch", data.Filter.Query)
@@ -93,6 +104,11 @@ templ ZoneDetails(page layouts.ApplicationPage, data ZoneDetailsData) {
 			</form>
 		</div>
 		@ZoneDetailsResult(page.Locale, data)
+		if data.Records != nil && data.Records.CanEdit {
+			@zoneRemoveForm(page, data.Zone)
+			@draftFeedback(page.Locale)
+			@DraftPreviewResult(page.Locale, DraftPageData{})
+		}
 	}
 }
 
@@ -103,6 +119,9 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 				{ locale.Text("BindSharedDataSource") }
 				<a class="bind-link" href={ templ.SafeURL(data.InView.URL) }><code>{ data.InView.ID.View }</code></a>
 			</p>
+		}
+		if data.Records != nil {
+			@zoneRecords(locale, data.Zone, *data.Records)
 		}
 		<section class="bind-panel" aria-labelledby="bind-zone-live-title">
 			<h2 id="bind-zone-live-title">{ locale.Text("BindLiveZoneStatus") }</h2>
