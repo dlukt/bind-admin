@@ -4,24 +4,15 @@ package accounts
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/deicod/auth/core"
+	"github.com/dlukt/bind-admin/internal/appconfig"
 )
 
-// Config selects the account database. An empty backend selects SQLite.
-type Config struct {
-	Backend     string
-	StateDir    string
-	PostgresDSN string
-}
+type Config = appconfig.DatabaseConfig
 
 func ConfigFromEnv(getenv func(string) string) Config {
-	return Config{
-		Backend:     strings.TrimSpace(getenv("BIND_ADMIN_AUTH_BACKEND")),
-		StateDir:    getenv("BIND_ADMIN_STATE_DIR"),
-		PostgresDSN: getenv("BIND_ADMIN_POSTGRES_DSN"),
-	}
+	return appconfig.DatabaseFromEnv(getenv)
 }
 
 type accountService interface {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dlukt/bind-admin/internal/accounts"
+	"github.com/dlukt/bind-admin/internal/appconfig"
 	apphttp "github.com/dlukt/bind-admin/internal/http"
 	"github.com/dlukt/bind-admin/internal/journal"
 )
@@ -46,15 +47,22 @@ func run(getenv func(string) string, ready io.Writer) error {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	store, err := accounts.Open(ctx, accounts.ConfigFromEnv(getenv))
-	cancel()
+	defer cancel()
+	database := appconfig.DatabaseFromEnv(getenv)
+	store, err := accounts.Open(ctx, database)
 	if err != nil {
 		return err
 	}
 	defer store.Close(context.Background())
+	history, err := journal.Open(ctx, database)
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer history.Close()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	handler, err := apphttp.NewHandler(cfg, store, journal.NewRecorder(logger))
+	handler, err := apphttp.NewHandler(cfg, store, history.Recorder(logger))
 	if err != nil {
 		return err
 	}

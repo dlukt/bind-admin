@@ -36,7 +36,7 @@ BASE_URL=https://bind-admin.example.com BIND_ADMIN_TRUSTED_PROXY=127.0.0.1 ./bin
 
 ## Local accounts
 
-The server initializes the account schema on startup. To create the first
+The server initializes the account and app schemas on startup. To create the first
 administrator, run the following command as the service user with the same
 account database settings as the server.
 
@@ -50,9 +50,9 @@ creates an administrator only if the database has no administrator.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `BIND_ADMIN_AUTH_BACKEND` | `sqlite` | Account storage backend, either `sqlite` or `postgres`. |
-| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Private app state directory, including `accounts.sqlite3` on SQLite. `make dev` and `make dev-watch` default to `.bind-admin` in the project directory. |
-| `BIND_ADMIN_POSTGRES_DSN` | | Connection string for PostgreSQL 19 or newer. Required when `BIND_ADMIN_AUTH_BACKEND=postgres`. The account schema needs permission to create tables and indexes. |
+| `BIND_ADMIN_AUTH_BACKEND` | `sqlite` | Storage backend for accounts and the app journal, either `sqlite` or `postgres`. |
+| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Private app state directory. On SQLite, `accounts.sqlite3` holds both schemas. `make dev` and `make dev-watch` default to `.bind-admin` in the project directory. |
+| `BIND_ADMIN_POSTGRES_DSN` | | Connection string for PostgreSQL 19 or newer. Required when `BIND_ADMIN_AUTH_BACKEND=postgres`. The service needs permission to create tables and indexes for both schemas. |
 
 For an administrator in the development database, use
 `BIND_ADMIN_STATE_DIR="$PWD/.bind-admin"` with the bootstrap command. For SQLite
@@ -73,9 +73,15 @@ An entry with an `id` grants that specific object as well as access to its
 section. Each individual object uses its canonical ID for authorization. A
 section grant permits opening its overview.
 
-The service writes changes and failed actions as JSON events on stderr. Each
-event records the actor, time, target, action, and result. Sign-in failures use
-an anonymous actor.
+The service writes changes and failed actions to the database and emits the
+same structured events as JSON on stderr. Each event records the actor, time,
+target, action, and result. Sign-in failures use an anonymous actor. If a
+journal write fails, the service logs the failure on stderr.
+
+Goose tracks the app migrations in `bind_admin_schema_version`.
+`deicod/auth` manages the account schema independently. The SQL migrations
+in `internal/journal/migrations` are also the schema input for sqlc. Run
+`make generate-sql` after changing those migrations or the queries.
 
 `make test` and `make test-e2e` verify SQLite by default. To run both backends,
 provide a PostgreSQL 19+ test database URL. Its user needs permission to create
@@ -136,7 +142,7 @@ deadline and a 64 KiB combined stdout and stderr limit.
 | `cmd/server` | Server entry point and listener |
 | `internal/accounts` | Local accounts, database setup, and session operations |
 | `internal/access` | Role and object access rules |
-| `internal/journal` | Structured application events |
+| `internal/journal` | Structured application events, app migrations, and SQL queries |
 | `internal/bind` | BIND configuration, bounded file access, and tool probes |
 | `internal/http` | Routes, environment configuration, security headers, and asset serving |
 | `internal/views` | templ pages and the application layout |
@@ -206,6 +212,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
 | `make generate` | Regenerate committed templ output |
+| `make generate-sql` | Regenerate committed sqlc output for both database backends |
 | `make fmt` | Format templ and Go sources and regenerate templ output |
 | `make tidy` | Reconcile Go module requirements |
 | `make css` | Rebuild committed Tailwind utilities |
