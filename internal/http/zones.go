@@ -29,6 +29,7 @@ func (h *handler) renderZones(w http.ResponseWriter, r *http.Request, page layou
 	inventory, problem := h.bindInventory(r)
 	data.Problem = problem
 	if inventory != nil {
+		data.CanEdit = h.canEditZones(r)
 		h.zoneResults(r, inventory, &data)
 	}
 	path := bindPath(page.Section.Path, "q", term, "view", view, "type", kind)
@@ -72,32 +73,60 @@ func (h *handler) zoneRow(r *http.Request, zone bind.Zone) pages.ZoneRow {
 }
 
 func zoneDetailPath(id bind.ZoneID, kind string) string {
-	return bindPath(layouts.ZoneDetailPath, "name", id.Name, "class", id.Class, "view", id.View, "type", kind)
+	return zonePath(layouts.ZoneDetailPath, id, kind)
+}
+
+func zonePath(path string, id bind.ZoneID, kind string) string {
+	return bindPath(path, "name", id.Name, "class", id.Class, "view", id.View, "type", kind)
 }
 
 func (h *handler) zoneDetail(w http.ResponseWriter, r *http.Request) {
+	inventory, zone, query := h.lookupZone(w, r, journal.ViewPage)
+	if inventory == nil {
+		return
+	}
+	term, valid := bindSearchQuery(query)
+	number, pageOK := zoneRecordPage(query.Get("page"))
+	if !valid || !pageOK {
+		h.requestError(w, r, http.StatusBadRequest, "BindFiltersInvalid")
+		return
+	}
+	section := layouts.ZonesSection()
+	page := h.applicationPage(r, section, http.StatusOK, "")
+	data := h.zoneDetailsData(r, inventory, zone)
+	if zone.IsStaticPrimary() {
+		records := h.zoneRecordsData(r, inventory, zone, term, number)
+		data.Records = &records
+	}
+	path := zoneRecordsResultPath(data.Zone.URL, term, number)
+	h.bindResponse(w, r, page, http.StatusOK, path, datastar.Element{
+		ID: pages.ZoneStatusID, Component: pages.ZoneDetailsResult(page.Locale, data),
+	}, func(page layouts.ApplicationPage) templ.Component { return pages.ZoneDetails(page, data) })
+}
+
+func (h *handler) lookupZone(w http.ResponseWriter, r *http.Request, action journal.Action) (*bind.Inventory, bind.Zone, url.Values) {
 	query, queryErr := url.ParseQuery(r.URL.RawQuery)
 	requested := query.Get("name")
 	view, class, kind := query.Get("view"), query.Get("class"), query.Get("type")
 	if queryErr != nil || !validBindQuery(requested, 1024) || !validBindQuery(view, 1024) ||
 		!validBindQuery(class, 16) || !validBindQuery(kind, 64) {
 		h.requestError(w, r, http.StatusBadRequest, "BindFiltersInvalid")
-		return
+		return nil, bind.Zone{}, nil
 	}
 	id, err := bind.NewZoneID(view, class, requested)
 	if err != nil {
 		h.requestError(w, r, http.StatusBadRequest, "BindFiltersInvalid")
-		return
+		return nil, bind.Zone{}, nil
 	}
 	if !h.readBindObject(r, access.Zones, id.GrantID()) {
-		h.audit(r, requestIdentity(r).user.ID, access.Object{Kind: access.Zones}, journal.ViewPage, journal.Forbidden)
+		h.audit(r, requestIdentity(r).user.ID, access.Object{Kind: access.Zones}, action, journal.Forbidden)
 		h.requestError(w, r, http.StatusForbidden, "AccessDenied")
-		return
+		return nil, bind.Zone{}, nil
 	}
 	inventory, problem := h.bindInventory(r)
 	if inventory == nil {
 		h.requestError(w, r, http.StatusServiceUnavailable, problem.Message)
-		return
+		return nil, bind.Zone{}, nil
 	}
 	matches := inventory.FindZones(id)
 	if kind != "" {
@@ -105,14 +134,9 @@ func (h *handler) zoneDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(matches) != 1 {
 		h.requestError(w, r, http.StatusNotFound, "BindZoneNotFound")
-		return
+		return nil, bind.Zone{}, nil
 	}
-	section := layouts.ZonesSection()
-	page := h.applicationPage(r, section, http.StatusOK, "")
-	data := h.zoneDetailsData(r, inventory, matches[0])
-	h.bindResponse(w, r, page, http.StatusOK, data.Zone.URL, datastar.Element{
-		ID: pages.ZoneStatusID, Component: pages.ZoneDetailsResult(page.Locale, data),
-	}, func(page layouts.ApplicationPage) templ.Component { return pages.ZoneDetails(page, data) })
+	return inventory, matches[0], query
 }
 
 func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone) pages.ZoneDetailsData {

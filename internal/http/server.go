@@ -32,6 +32,7 @@ type handler struct {
 	readJournal journal.Search
 	originCheck http.CrossOriginProtection
 	csrfKey     [32]byte
+	drafts      pendingZoneDrafts
 }
 
 // NewHandler builds the HTTP handler using the installation's accounts and journal.

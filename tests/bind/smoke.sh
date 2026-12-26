@@ -68,4 +68,9 @@ until probe > smoke.log 2>&1; do
 done
 cat smoke.log
 
-BIND_FIXTURE_DIR="$workdir" /opt/bind-test/bind.test -test.run '^TestIsolatedBind' -test.v
+export BIND_FIXTURE_DIR="$workdir"
+if [ "$#" -gt 0 ]; then
+    "$@"
+else
+    /opt/bind-test/bind.test -test.run '^TestIsolatedBind' -test.v
+fi

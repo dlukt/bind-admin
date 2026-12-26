@@ -17,62 +17,104 @@ import (
 	"github.com/dlukt/bind-admin/internal/views/pages"
 )
 
-const draftPreviewPath = "/zones/preview"
+const draftPreviewPath = layouts.DraftPreviewPath
 
 var draftPreviewAccess = endpoint{
 	rule:   access.Rule{Permission: access.Edit, Object: access.Object{Kind: access.Zones}},
-	action: journal.PreviewDraft, maxBody: 1 << 20,
+	action: journal.PreviewDraft, maxBody: zoneFormLimit,
 }
 
 func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
-	var preview bind.DraftPreview
-	var problem pages.BindProblem
+	changes, back, err := draftInput(r)
+	data := pages.DraftPageData{BackURL: back}
 	status, result := http.StatusOK, journal.Succeeded
-	switch changes, err := draftRequest(r); {
+	switch {
 	case err != nil:
 		status, result = http.StatusBadRequest, journal.InvalidInput
-		problem.Message = "BindDraftInvalid"
+		data.Problem = h.draftProblem(r, err, "BindDraftInvalid")
 	case h.bind == nil:
 		status, result = http.StatusServiceUnavailable, journal.Failed
-		problem.Message = "BindConfigurationUnavailable"
+		data.Problem.Message = "BindConfigurationUnavailable"
 	default:
 		draft, err := h.bind.ProposeDraft(r.Context(), changes...)
 		if err != nil {
 			status, result = http.StatusUnprocessableEntity, journal.Failed
-			problem = h.draftProblem(r, err, "BindDraftFailed")
-		} else {
-			preview = draft.Preview()
-			if len(preview.Files) != 0 {
-				preview.Validation, err = h.bind.ValidateDraft(r.Context(), draft)
-				if err != nil {
-					problem = h.draftProblem(r, err, "BindDraftValidationFailed")
-				}
-				if err != nil || !preview.Validation.Passed() {
-					status, result = http.StatusUnprocessableEntity, journal.Failed
-				}
-				for _, check := range preview.Validation.Checks {
-					for i := range check.Diagnostics {
-						source := &check.Diagnostics[i].Source
-						if !h.readBindObject(r, access.Configuration, source.File) {
-							*source = bind.Source{}
-						}
-					}
-				}
+			data.Problem = h.draftProblem(r, err, "BindDraftFailed")
+			break
+		}
+		preview := draft.Preview()
+		data.Preview = &preview
+		if len(preview.Files) > 0 {
+			preview.Validation, err = h.bind.ValidateDraft(r.Context(), draft)
+			h.filterDraftDiagnostics(r, preview.Validation)
+			if err != nil {
+				data.Problem = h.draftProblem(r, err, "BindDraftValidationFailed")
+			}
+			if err != nil || !preview.Validation.Passed() {
+				status, result = http.StatusUnprocessableEntity, journal.Failed
+			} else {
+				h.offerDraft(r, &data, draft)
 			}
 		}
 	}
-	h.audit(r, requestIdentity(r).user.ID, draftPreviewAccess.rule.Object, draftPreviewAccess.action, result)
-	section := layouts.ZonesSection()
-	section.Title = "BindDraftPreview"
-	page := h.applicationPage(r, section, status, "")
-	if datastar.IsRequest(r) {
-		w.Header().Set("Vary", "Accept-Language, Cookie, Datastar-Request")
-		w.Header().Set("Content-Language", page.Locale.Language)
-		// The Datastar client applies HTML patches from a 200 response.
-		_ = datastar.WritePatch(w, r, http.StatusOK, pages.DraftPreviewID, pages.DraftPreviewResult(page.Locale, preview, problem))
+	h.audit(r, requestIdentity(r).user.ID, draftTarget(data.Preview), journal.PreviewDraft, result)
+	h.draftResponse(w, r, status, "BindDraftPreview", data)
+}
+
+func draftInput(r *http.Request) ([]bind.DraftChange, string, error) {
+	if datastar.FormContentType(r) {
+		if err := r.ParseForm(); err != nil {
+			return nil, "/zones", bind.ErrDraftChange
+		}
+		if r.PostForm.Has("editor") {
+			return browserDraftChanges(r.PostForm)
+		}
+	}
+	changes, err := draftRequest(r)
+	return changes, "/zones", err
+}
+
+func (h *handler) offerDraft(r *http.Request, data *pages.DraftPageData, draft *bind.Draft) {
+	if !h.grants.Allows(requestIdentity(r).user, draftActivateAccess.rule) {
 		return
 	}
-	_ = renderDocument(w, r, page.Locale, status, pages.DraftPreview(page, preview, problem))
+	data.Confirmation = h.drafts.put(h.draftOwner(r), data.BackURL, draft)
+	if data.Confirmation == "" {
+		data.Problem.Message = "BindDraftLimit"
+	}
+}
+
+func (h *handler) draftResponse(w http.ResponseWriter, r *http.Request, status int, title string, data pages.DraftPageData) {
+	section := layouts.ZonesSection()
+	section.Title = title
+	page := h.applicationPage(r, section, status, "")
+	data.CSRF = page.CSRF
+	if datastar.IsRequest(r) {
+		w.Header().Set("Content-Language", page.Locale.Language)
+		// The Datastar client applies HTML patches from a 200 response.
+		_ = datastar.WritePatch(w, r, http.StatusOK, pages.DraftPreviewID, pages.DraftPreviewResult(page.Locale, data))
+		return
+	}
+	_ = renderDocument(w, r, page.Locale, status, pages.DraftPreview(page, data))
+}
+
+func (h *handler) filterDraftDiagnostics(r *http.Request, validation bind.DraftValidation) {
+	for _, check := range validation.Checks {
+		for i := range check.Diagnostics {
+			source := &check.Diagnostics[i].Source
+			if !h.readBindObject(r, access.Configuration, source.File) {
+				*source = bind.Source{}
+			}
+		}
+	}
+}
+
+func draftTarget(preview *bind.DraftPreview) access.Object {
+	target := access.Object{Kind: access.Zones}
+	if preview != nil && len(preview.Zones) == 1 {
+		target.ID = preview.Zones[0].ID.GrantID()
+	}
+	return target
 }
 
 func draftRequest(r *http.Request) ([]bind.DraftChange, error) {
@@ -121,8 +163,13 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		message string
 	}{
 		{bind.ErrDraftChange, "BindDraftInvalid"},
+		{errMasterHost, "BindZoneMasterHostInvalid"},
+		{errMasterAddress, "BindZoneMasterAddressInvalid"},
+		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},
+		{bind.ErrFileTransactionPending, "BindDraftPendingRecovery"},
 		{bind.ErrDraftConflict, "BindDraftConflict"},
 		{bind.ErrDraftLimit, "BindDraftLimit"},
+		{bind.ErrDraftValidation, "BindDraftValidationFailed"},
 		{bind.ErrMasterLimit, "BindDraftLimit"},
 		{bind.ErrZoneExists, "BindDraftZoneExists"},
 		{bind.ErrZoneNotFound, "BindZoneNotFound"},

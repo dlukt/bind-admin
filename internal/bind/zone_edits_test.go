@@ -60,7 +60,7 @@ func TestProposeZoneCreatePreservesViewBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	created := requireZone(t, inv, wantID)
-	if !isStaticPrimary(created) || created.MasterFile.Path != master {
+	if !created.IsStaticPrimary() || created.MasterFile.Path != master {
 		t.Fatalf("created zone has type %q and masterfile %+v", created.Type, created.MasterFile)
 	}
 	requireZone(t, inv, ZoneID{View: "Site", Class: "IN", Name: wantID.Name})

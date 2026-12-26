@@ -98,7 +98,7 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 	}
 	for _, candidate := range zones {
 		id := candidate.zone.ID
-		if !affected[id] || !isStaticPrimary(candidate.zone) {
+		if !affected[id] || !candidate.zone.IsStaticPrimary() {
 			continue
 		}
 		format := "text"
