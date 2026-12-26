@@ -223,6 +223,8 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	assertCSP()
 	call("Page.navigate", map[string]any{"url": server.URL + "/zones"})
 	wait(`location.pathname === "/zones" && document.readyState === "complete"`)
+	checkDraftPreviewBrowser(t, ctx, browser, session, fixture)
+	assertCSP()
 
 	openMenu()
 	key("ArrowDown", 40)

@@ -5,8 +5,11 @@ package bind
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/miekg/dns"
 )
 
 func TestIsolatedBind(t *testing.T) {
@@ -128,6 +131,31 @@ func TestIsolatedBind(t *testing.T) {
 			t.Fatalf("isolated zone status in %s = %+v, %v", view, runtime, err)
 		}
 	}
+	t.Run("draft_preview", func(t *testing.T) {
+		internal, _ := NewZoneID("internal", "IN", "example.test.")
+		public, _ := NewZoneID("public", "IN", "example.test.")
+		draft, err := instance.ProposeDraft(t.Context(),
+			DraftChange{Zone: internal, RRsets: []RRsetChange{changeRRset("www", dns.TypeA, 300, "192.0.2.11")}},
+			DraftChange{Zone: public, RRsets: []RRsetChange{changeRRset("www", dns.TypeA, 300, "198.51.100.11")}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview := draft.Preview()
+		if preview.Reconfigure || !slices.Equal(preview.Reload, []ZoneID{internal, public}) || len(preview.Files) != 2 {
+			t.Fatalf("unexpected activation plan: %+v", preview)
+		}
+		for _, zone := range preview.Zones {
+			switch zone.ID {
+			case internal, public:
+				want := map[ZoneID]uint32{internal: 1, public: 2}[zone.ID]
+				if zone.ActiveSerial == nil || *zone.ActiveSerial != want {
+					t.Fatalf("unexpected live serial for %v: %v", zone.ID, zone.ActiveSerial)
+				}
+			}
+		}
+	})
+
 	if events, err := instance.ReadStatusLog(t.Context()); err != nil || len(events) != 0 {
 		t.Fatalf("unexpected status events for healthy zones = %+v, %v", events, err)
 	}
