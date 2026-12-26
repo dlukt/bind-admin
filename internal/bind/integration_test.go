@@ -103,6 +103,10 @@ func TestIsolatedBind(t *testing.T) {
 		}
 	}
 
+	t.Run("zone_declarations", func(t *testing.T) {
+		testZoneDeclarationsWithBIND(t, cfg.Tools.CheckConf)
+	})
+
 	// Verify actual directory permissions and a failed control connection
 	// with the same unprivileged user as the live smoke test.
 	if err := os.Chmod(zoneDir, 0o500); err != nil {

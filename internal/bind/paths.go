@@ -51,20 +51,28 @@ func (b *Instance) OpenRead(workingDir, name string) (file *os.File, resolvedPat
 	if err != nil {
 		return nil, "", err
 	}
-	if !path.info.Mode().IsRegular() {
-		return nil, "", errPathType
-	}
-	// A file replaced with a FIFO must not make the service wait for a writer.
-	file, err = path.root.dir.OpenFile(path.rel, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	file, err = path.openRead()
 	if err != nil {
 		return nil, "", err
+	}
+	return file, path.absolute(), nil
+}
+
+func (path resolvedPath) openRead() (*os.File, error) {
+	if !path.info.Mode().IsRegular() {
+		return nil, errPathType
+	}
+	// A file replaced with a FIFO must not make the service wait for a writer.
+	file, err := path.root.dir.OpenFile(path.rel, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, "", errors.Join(err, errPathType)
+		return nil, errors.Join(err, errPathType)
 	}
-	return file, path.absolute(), nil
+	return file, nil
 }
 
 // OpenWriteDir opens a directory under the write grants for a caller to
@@ -127,6 +135,12 @@ func (p resolvedPath) openDir() (*os.Root, error) {
 }
 
 func (roots rootSet) resolve(workingDir, name string) (resolvedPath, error) {
+	return roots.resolvePath(workingDir, name, false)
+}
+
+// resolvePath can return an absent leaf with nil info. Its parent and every
+// symlink on the path must still resolve within the approved roots.
+func (roots rootSet) resolvePath(workingDir, name string, allowAbsent bool) (resolvedPath, error) {
 	if !validPath(name) {
 		return resolvedPath{}, errInvalidPath
 	}
@@ -165,6 +179,9 @@ func (roots rootSet) resolve(workingDir, name string) (resolvedPath, error) {
 
 		rel := strings.Join(append(parts, part), "/")
 		info, err := root.dir.Lstat(rel)
+		if allowAbsent && len(pending) == 0 && errors.Is(err, fs.ErrNotExist) {
+			return resolvedPath{root: root, rel: rel}, nil
+		}
 		if err != nil {
 			return resolvedPath{}, err
 		}

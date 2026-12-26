@@ -32,14 +32,19 @@ func (b *Instance) WorkingDirectory(ctx context.Context) (string, error) {
 	return scan.directory, nil
 }
 
-type configScope uint8
+type configScopeKind uint8
 
 const (
-	topLevel configScope = iota
+	topLevel configScopeKind = iota
 	optionsBlock
 	declarationBlock
 	otherBlock
 )
+
+type configScope struct {
+	kind configScopeKind
+	view Source // set only in a view's direct body, including its includes
+}
 
 type configFile struct {
 	path   string
@@ -95,7 +100,7 @@ func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
 		remaining: configReadLimit,
 		files:     make(map[string]*configFile),
 	}
-	stmts, err := scan.file(ctx, b.cfg.MainConfig, topLevel, 0)
+	stmts, err := scan.file(ctx, b.cfg.MainConfig, configScope{kind: topLevel}, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -205,12 +210,12 @@ func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedco
 		if first.kind == 'w' {
 			current.keyword = strings.ToLower(first.raw)
 		}
-		if current.isInclude(scope) {
+		if current.isInclude(scope.kind) {
 			name, err := current.path()
 			if err != nil {
 				return nil, current.problem(err)
 			}
-			s.includes = append(s.includes, Include{Source: current.source(), Name: name, Parent: include})
+			s.includes = append(s.includes, Include{Source: current.source(), Name: name, Parent: include, scope: scope})
 			nested, err := s.file(ctx, name, scope, len(s.includes))
 			if err != nil {
 				return nil, err
@@ -218,19 +223,20 @@ func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedco
 			statements = append(statements, nested...)
 			continue
 		}
-		if current.keyword == "directory" && scope == optionsBlock {
+		if current.keyword == "directory" && scope.kind == optionsBlock {
 			if err := s.setDirectory(current); err != nil {
 				return nil, current.problem(err)
 			}
 		}
 		if stmt.HasBlock && !isOpaqueBlock(current.keyword) {
-			childScope := otherBlock
+			childScope := configScope{kind: otherBlock}
 			switch {
-			case current.keyword == "options" && scope == topLevel:
-				childScope = optionsBlock
-			case current.keyword == "view" && scope == topLevel,
-				current.keyword == "zone" && (scope == topLevel || scope == declarationBlock):
-				childScope = declarationBlock
+			case current.keyword == "options" && scope.kind == topLevel:
+				childScope.kind = optionsBlock
+			case current.keyword == "view" && scope.kind == topLevel:
+				childScope = configScope{kind: declarationBlock, view: current.source()}
+			case current.keyword == "zone" && (scope.kind == topLevel || scope.kind == declarationBlock):
+				childScope.kind = declarationBlock
 			}
 			body, err := s.walk(ctx, file, stmt.Body, childScope, include)
 			if err != nil {
@@ -243,7 +249,7 @@ func (s *configScan) walk(ctx context.Context, file *configFile, nodes []namedco
 	return statements, nil
 }
 
-func (s configStatement) isInclude(scope configScope) bool {
+func (s configStatement) isInclude(scope configScopeKind) bool {
 	// A bare or quoted name in an address match list can be an ACL named
 	// "include". Included files always have a quoted path argument.
 	return s.keyword == "include" && (scope != otherBlock || s.arguments() != "")
