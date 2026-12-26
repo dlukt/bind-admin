@@ -28,6 +28,8 @@ func TestProductionBinary(t *testing.T) {
 	cmd.Env = append(os.Environ(),
 		"ADDR=127.0.0.1:0",
 		"BASE_URL=https://example.com",
+		"BIND_ADMIN_AUTH_BACKEND=sqlite",
+		"BIND_ADMIN_STATE_DIR="+t.TempDir(),
 	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

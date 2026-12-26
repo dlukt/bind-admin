@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,11 +10,12 @@ import (
 	"os"
 	"time"
 
+	"github.com/dlukt/bind-admin/internal/accounts"
 	apphttp "github.com/dlukt/bind-admin/internal/http"
 )
 
 func main() {
-	if err := run(os.Getenv, os.Stdout); err != nil {
+	if err := runCommand(os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "server: %v\n", err)
 		os.Exit(1)
 	}
@@ -28,6 +30,14 @@ func run(getenv func(string) string, ready io.Writer) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	store, err := accounts.Open(ctx, accounts.ConfigFromEnv(getenv))
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer store.Close(context.Background())
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
