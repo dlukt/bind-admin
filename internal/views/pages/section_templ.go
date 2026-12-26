@@ -65,7 +65,7 @@ func Section(page layouts.ApplicationPage) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				for _, section := range layouts.Sections() {
+				for _, section := range page.Sections {
 					if section.Path != "/" {
 						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<a class=\"application-section-link\" href=\"")
 						if templ_7745c5c3_Err != nil {

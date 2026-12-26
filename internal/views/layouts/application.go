@@ -42,10 +42,12 @@ type ApplicationPage struct {
 	Canonical        string
 	Locale           localize.Locale
 	Section          Section
+	Sections         []Section
 	Theme            string
 	SidebarCollapsed bool
 	Message          string
 	MessageIsError   bool
+	CSRF             string
 	// AccountAction optionally renders a signed-in account menu item.
 	AccountAction templ.Component
 }

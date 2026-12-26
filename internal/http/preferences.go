@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 
+	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/localize"
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
@@ -15,20 +16,21 @@ const (
 )
 
 func (h *handler) savePreferences(w http.ResponseWriter, r *http.Request) {
-	sections := layouts.Sections()
-	if err := h.preferenceOrigin.Check(r); err != nil {
-		h.renderSection(w, r, sections[0], http.StatusForbidden, "PreferenceRequestRejected")
+	actor := requestIdentity(r).user.ID
+	invalid := func(section layouts.Section) {
+		h.audit(r, actor, preferencesObject, journal.UpdatePreference, journal.InvalidInput)
+		h.renderSection(w, r, section, http.StatusUnprocessableEntity, "PreferenceInvalid")
+	}
+	sections := h.visibleSections(r)
+	overview := layouts.Sections()[0]
+	if err := r.ParseForm(); err != nil {
+		invalid(overview)
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := r.ParseForm(); err != nil {
-		h.renderSection(w, r, sections[0], http.StatusUnprocessableEntity, "PreferenceInvalid")
-		return
-	}
 	section, ok := preferenceReturnSection(sections, r.PostForm["returnTo"])
 	if !ok {
-		h.renderSection(w, r, sections[0], http.StatusUnprocessableEntity, "PreferenceInvalid")
+		invalid(overview)
 		return
 	}
 
@@ -41,11 +43,11 @@ func (h *handler) savePreferences(w http.ResponseWriter, r *http.Request) {
 		h.setPreferenceCookie(w, r, themeCookie, themes[0], preferenceAge)
 		h.setPreferenceCookie(w, r, noticeCookie, "theme:"+section.Path, 60)
 	default:
-		h.renderSection(w, r, section, http.StatusUnprocessableEntity, "PreferenceInvalid")
+		invalid(section)
 		return
 	}
 
-	w.Header().Set("Cache-Control", "private, no-store")
+	h.audit(r, actor, preferencesObject, journal.UpdatePreference, journal.Succeeded)
 	http.Redirect(w, r, section.Path, http.StatusSeeOther)
 }
 

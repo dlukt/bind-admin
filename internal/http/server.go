@@ -3,97 +3,68 @@ package http
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/dlukt/bind-admin/assets"
+	"github.com/dlukt/bind-admin/internal/access"
+	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/localize"
-	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
 const healthBody = "ok\n"
 
-// Config is the process configuration that affects HTTP responses.
-// Addr is accepted by the listener, not by the handler.
-type Config struct {
-	// BaseURL is the public origin used for canonical links.
-	// It must be an absolute http(s) URL with a host and no
-	// userinfo, query, fragment, or path prefix.
-	BaseURL string
-}
-
 type handler struct {
-	base             *url.URL
-	catalog          *localize.Catalog
-	preferenceOrigin *http.CrossOriginProtection
+	base        *url.URL
+	proxy       netip.Addr
+	catalog     *localize.Catalog
+	sessions    SessionStore
+	grants      access.Grants
+	record      journal.Record
+	originCheck http.CrossOriginProtection
+	csrfKey     [32]byte
 }
 
-// NewHandler builds the HTTP handler.
-// A base URL that could leak credentials into canonical links is rejected.
-func NewHandler(cfg Config) (http.Handler, error) {
-	base, err := parseBaseURL(cfg.BaseURL)
+// NewHandler builds the HTTP handler using the installation's account store.
+func NewHandler(cfg Config, sessions SessionStore, record journal.Record) (http.Handler, error) {
+	h, err := newHandler(cfg, sessions, record)
 	if err != nil {
 		return nil, err
+	}
+
+	mux := http.NewServeMux()
+	h.registerApplication(mux)
+	mux.HandleFunc("GET /healthz", h.healthz)
+	mux.Handle("GET /assets/", staticHandler(assets.Files))
+	return withSecurityHeaders(h.checkTransport(mux)), nil
+}
+
+func newHandler(cfg Config, sessions SessionStore, record journal.Record) (*handler, error) {
+	base, err := cfg.origin()
+	if err != nil {
+		return nil, err
+	}
+	if sessions == nil || record == nil {
+		return nil, errors.New("HTTP requires a session store and journal recorder")
 	}
 	catalog, err := localize.New()
 	if err != nil {
 		return nil, err
 	}
-	preferenceOrigin := http.NewCrossOriginProtection()
-	if err := preferenceOrigin.AddTrustedOrigin(base.String()); err != nil {
+	h := &handler{
+		base: base, proxy: cfg.TrustedProxy.Unmap(), catalog: catalog,
+		sessions: sessions, record: record, grants: cfg.ReadGrants,
+	}
+	if _, err := rand.Read(h.csrfKey[:]); err != nil {
 		return nil, err
 	}
-	h := &handler{base: base, catalog: catalog, preferenceOrigin: preferenceOrigin}
-	mux := http.NewServeMux()
-	for _, section := range layouts.Sections() {
-		path := section.Path
-		if path == "/" {
-			path = "/{$}"
-		}
-		mux.HandleFunc("GET "+path, h.sectionPage(section))
-	}
-	mux.HandleFunc("POST /preferences", h.savePreferences)
-	mux.HandleFunc("GET /healthz", h.healthz)
-	mux.Handle("GET /assets/", staticHandler(assets.Files))
-	return withSecurityHeaders(mux), nil
-}
-
-func parseBaseURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.User != nil || u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") ||
-		(u.Path != "" && u.Path != "/") {
-		return nil, fmt.Errorf("BASE_URL must be an absolute http(s) origin without userinfo, query, fragment, or path")
-	}
-	u.Path = ""
-	u.RawPath = ""
-	return u, nil
-}
-
-// ConfigFromEnv reads BASE_URL and ADDR. Empty values use the local defaults.
-// getenv is injectable so tests do not mutate the process environment.
-func ConfigFromEnv(getenv func(string) string) (Config, string, error) {
-	base := getenv("BASE_URL")
-	if strings.TrimSpace(base) == "" {
-		base = "http://127.0.0.1:8080"
-	}
-	addr := getenv("ADDR")
-	if strings.TrimSpace(addr) == "" {
-		addr = ":8080"
-	}
-	if strings.ContainsAny(addr, " 	\r\n") {
-		return Config{}, "", fmt.Errorf("ADDR must not contain whitespace")
-	}
-	cfg := Config{BaseURL: base}
-	if _, err := parseBaseURL(base); err != nil {
-		return Config{}, "", err
-	}
-	return cfg, addr, nil
+	return h, nil
 }
 
 func (h *handler) canonical(path string) string {

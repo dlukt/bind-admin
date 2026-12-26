@@ -4,33 +4,67 @@ package e2e
 
 import (
 	"bufio"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dlukt/bind-admin/internal/datastar"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestProductionBinary(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) {
+		testProductionBinary(t, []string{"BIND_ADMIN_AUTH_BACKEND=sqlite", "BIND_ADMIN_STATE_DIR=" + t.TempDir()})
+	})
+	t.Run("PostgreSQL", func(t *testing.T) {
+		testProductionBinary(t, []string{"BIND_ADMIN_AUTH_BACKEND=postgres", "BIND_ADMIN_POSTGRES_DSN=" + postgresTestDSN(t)})
+	})
+}
+
+func testProductionBinary(t *testing.T, setting []string) {
+	t.Helper()
 	bin := filepath.Join(moduleRoot(t), "bin", "server")
 	if _, err := os.Stat(bin); err != nil {
 		t.Fatalf("missing %s (run make build): %v", bin, err)
 	}
 
-	cmd := exec.Command(bin)
-	cmd.Env = append(os.Environ(),
+	// The production binary listens in cleartext behind the explicitly trusted
+	// proxy. The browser-facing connection uses real TLS.
+	proxy := httptest.NewUnstartedServer(nil)
+	t.Cleanup(proxy.Close)
+	base := "https://" + proxy.Listener.Addr().String()
+
+	env := append(os.Environ(),
 		"ADDR=127.0.0.1:0",
-		"BASE_URL=https://example.com",
-		"BIND_ADMIN_AUTH_BACKEND=sqlite",
-		"BIND_ADMIN_STATE_DIR="+t.TempDir(),
+		"BASE_URL="+base,
+		"BIND_ADMIN_TRUSTED_PROXY=127.0.0.1",
+		"BIND_ADMIN_READ_GRANTS=",
 	)
+	env = append(env, setting...)
+	const email, password = "admin@example.com", "test-binary-password"
+	bootstrap := exec.CommandContext(t.Context(), bin, "bootstrap-admin", "--email", email, "--username", "admin")
+	bootstrap.Env = env
+	bootstrap.Stdin = strings.NewReader(password + "\n")
+	if out, err := bootstrap.CombinedOutput(); err != nil || string(out) != "Administrator created.\n" {
+		t.Fatalf("bootstrap administrator returned %v", err)
+	}
+
+	cmd := exec.Command(bin)
+	cmd.Env = env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -50,8 +84,32 @@ func TestProductionBinary(t *testing.T) {
 	})
 
 	addr := waitForListen(t, stdout, stderr)
-	client := &http.Client{Timeout: 5 * time.Second}
-	base := "http://" + addr
+	backend, err := url.Parse("http://" + addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy.Config.Handler = &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
+		req.SetURL(backend)
+		req.Out.Host = req.In.Host
+		req.Out.Header.Set("X-Forwarded-Proto", "https")
+	}}
+	proxy.StartTLS()
+	client := proxy.Client()
+	client.Timeout = 5 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.Jar, err = cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	direct, err := client.Get(backend.String() + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct.Body.Close()
+	if direct.StatusCode != http.StatusForbidden {
+		t.Fatalf("direct backend health returned %d, want 403", direct.StatusCode)
+	}
 
 	health, err := client.Get(base + "/healthz")
 	if err != nil {
@@ -69,6 +127,48 @@ func TestProductionBinary(t *testing.T) {
 		t.Fatalf("healthz body = %q", healthBody)
 	}
 
+	unauthenticated, err := client.Get(base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauthenticated.Body.Close()
+	if unauthenticated.StatusCode != http.StatusSeeOther || unauthenticated.Header.Get("Location") != "/login" {
+		t.Fatalf("unauthenticated home returned %d, want redirect to login", unauthenticated.StatusCode)
+	}
+
+	login, err := client.Get(base + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginBody, err := io.ReadAll(login.Body)
+	login.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login.StatusCode != http.StatusOK {
+		t.Fatalf("login form returned %d", login.StatusCode)
+	}
+	loginCSRF := csrfValue(t, loginBody)
+	credentials := url.Values{"email": {email}, "password": {password}, "csrf": {loginCSRF}}
+	signIn, err := client.PostForm(base+"/login", credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn.Body.Close()
+	if signIn.StatusCode != http.StatusSeeOther || signIn.Header.Get("Location") != "/" {
+		t.Fatalf("login returned %d, want redirect to overview", signIn.StatusCode)
+	}
+	var session *http.Cookie
+	for _, cookie := range signIn.Cookies() {
+		if cookie.Name == "__Host-bind_admin_session" {
+			session = cookie
+		}
+	}
+	if session == nil || !session.Secure || !session.HttpOnly || session.Domain != "" ||
+		session.Path != "/" || session.SameSite != http.SameSiteLaxMode {
+		t.Fatal("HTTPS login omitted the expected session cookie attributes")
+	}
+
 	home, err := client.Get(base + "/")
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +182,7 @@ func TestProductionBinary(t *testing.T) {
 	if home.StatusCode != http.StatusOK || !strings.Contains(html, "<h1>Overview</h1>") {
 		t.Fatalf("home status=%d body=%s", home.StatusCode, html)
 	}
-	if !strings.Contains(html, `href="https://example.com/"`) {
+	if !strings.Contains(html, `href="`+base+`/"`) {
 		t.Fatal("binary did not emit the configured canonical URL")
 	}
 	if strings.Contains(strings.ToLower(html), "unpkg.com") || strings.Contains(html, "jsdelivr") {
@@ -144,6 +244,86 @@ func TestProductionBinary(t *testing.T) {
 	if script.StatusCode != http.StatusOK || len(scriptBody) == 0 {
 		t.Fatalf("behavior script status=%d len=%d", script.StatusCode, len(scriptBody))
 	}
+
+	signOut, err := client.PostForm(base+"/logout", url.Values{"csrf": {csrfValue(t, homeBody)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signOut.Body.Close()
+	if signOut.StatusCode != http.StatusSeeOther || signOut.Header.Get("Location") != "/login" {
+		t.Fatalf("logout returned %d, want redirect to login", signOut.StatusCode)
+	}
+	cleared := false
+	for _, cookie := range signOut.Cookies() {
+		if cookie.Name == session.Name && cookie.MaxAge < 0 && cookie.Secure {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("logout did not remove the HTTPS session cookie")
+	}
+
+	// Replay the old cookie without the jar to verify server-side revocation.
+	client.Jar = nil
+	replay, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay.AddCookie(session)
+	replayed, err := client.Do(replay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed.Body.Close()
+	if replayed.StatusCode != http.StatusSeeOther || replayed.Header.Get("Location") != "/login" {
+		t.Fatalf("revoked session replay returned %d", replayed.StatusCode)
+	}
+
+}
+
+var csrfInput = regexp.MustCompile(`name="csrf" value="([A-Za-z0-9_-]+)"`)
+
+func csrfValue(t *testing.T, body []byte) string {
+	t.Helper()
+	match := csrfInput.FindSubmatch(body)
+	if len(match) != 2 {
+		t.Fatal("expected a CSRF value in the document")
+	}
+	return string(match[1])
+}
+
+func postgresTestDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv("BIND_ADMIN_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set BIND_ADMIN_TEST_POSTGRES_DSN to run PostgreSQL 19+ integration")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		t.Fatal("BIND_ADMIN_TEST_POSTGRES_DSN must be a PostgreSQL URL")
+	}
+	conn, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal("cannot connect using BIND_ADMIN_TEST_POSTGRES_DSN")
+	}
+	schema := "bind_admin_http_test_" + strings.ToLower(rand.Text())
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := conn.Exec(t.Context(), "CREATE SCHEMA "+quoted); err != nil {
+		_ = conn.Close(t.Context())
+		t.Fatal("could not create the PostgreSQL end-to-end test schema")
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		defer conn.Close(ctx)
+		if _, err := conn.Exec(ctx, "DROP SCHEMA IF EXISTS "+quoted+" CASCADE"); err != nil {
+			t.Error("could not remove the PostgreSQL end-to-end test schema")
+		}
+	})
+	query := u.Query()
+	query.Set("search_path", schema)
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 func waitForListen(t *testing.T, stdout io.Reader, stderr io.Reader) string {

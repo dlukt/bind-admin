@@ -161,15 +161,20 @@ func TestRejectsUnsafeBaseURL(t *testing.T) {
 		"http://:8080",
 		"javascript:alert(1)",
 	} {
-		if _, err := NewHandler(Config{BaseURL: raw}); err == nil {
+		if _, err := NewHandler(Config{BaseURL: raw}, sampleSessions, discardEvents); err == nil {
 			t.Errorf("NewHandler(%q) succeeded, want error", raw)
 		}
 	}
-	h, err := NewHandler(Config{BaseURL: "https://example.com/"})
+	h, err := NewHandler(Config{BaseURL: "https://example.com/", TrustedProxy: loopbackIP}, sampleSessions, discardEvents)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(get(t, h, "/").Body.String(), `href="https://example.com/"`) {
+	req := fixtureRequest(http.MethodGet, "/", nil)
+	useProxy(req, "example.com")
+	addFixtureSession(req, adminToken)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `href="https://example.com/"`) {
 		t.Fatal("canonical did not use the configured origin")
 	}
 }
@@ -179,7 +184,7 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.BaseURL != "http://127.0.0.1:8080" || addr != ":8080" {
+	if cfg.BaseURL != "http://127.0.0.1:8080" || addr != "127.0.0.1:8080" {
 		t.Fatalf("cfg=%+v addr=%s", cfg, addr)
 	}
 	_, _, err = ConfigFromEnv(func(k string) string {
@@ -207,7 +212,7 @@ func TestUnknownPathAndMethod(t *testing.T) {
 	if rec := get(t, h, "/missing"); rec.Code != http.StatusNotFound {
 		t.Fatalf("/missing = %d, want 404", rec.Code)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/healthz", nil)
+	req := fixtureRequest(http.MethodPost, "/healthz", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -217,7 +222,7 @@ func TestUnknownPathAndMethod(t *testing.T) {
 
 func mustHandler(t *testing.T, baseURL string) http.Handler {
 	t.Helper()
-	h, err := NewHandler(Config{BaseURL: baseURL})
+	h, err := NewHandler(Config{BaseURL: baseURL}, sampleSessions, discardEvents)
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}
@@ -226,7 +231,8 @@ func mustHandler(t *testing.T, baseURL string) http.Handler {
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req := fixtureRequest(http.MethodGet, path, nil)
+	addFixtureSession(req, adminToken)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec

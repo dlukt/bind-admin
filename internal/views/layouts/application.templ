@@ -7,11 +7,13 @@ import (
 	"github.com/dlukt/bind-admin/components/icon"
 	"github.com/dlukt/bind-admin/components/sheet"
 	"github.com/dlukt/bind-admin/components/sidebar"
+	"github.com/dlukt/bind-admin/internal/localize"
 	"github.com/dlukt/bind-admin/utils"
 )
 
 const applicationSidebarID = "application-sidebar"
 const preferencesFormID = "preferences-form"
+const signOutFormID = "sign-out-form"
 
 templ Application(page ApplicationPage) {
 	@Base(Document{
@@ -61,7 +63,7 @@ func messageRole(isError bool) string {
 templ Navigation(page ApplicationPage) {
 	<nav class="application-navigation" aria-label={ page.Locale.Text("MainNavigation") }>
 		@sidebar.Menu(sidebar.MenuProps{Class: "m-0 list-none p-0"}) {
-			for _, section := range Sections() {
+			for _, section := range page.Sections {
 				@sidebar.MenuItem() {
 					@sidebar.MenuButton(sidebar.MenuButtonProps{
 						Href:       section.Path,
@@ -124,7 +126,13 @@ templ ApplicationHeader(page ApplicationPage) {
 }
 
 templ AccountMenu(page ApplicationPage) {
+	if page.AccountAction != nil {
+		<form id={ signOutFormID } method="post" action="/logout">
+			<input type="hidden" name="csrf" value={ page.CSRF }/>
+		</form>
+	}
 	<form id={ preferencesFormID } method="post" action="/preferences">
+		<input type="hidden" name="csrf" value={ page.CSRF }/>
 		<input type="hidden" name="returnTo" value={ page.Section.Path }/>
 		<noscript>
 			<details class="application-account-fallback">
@@ -148,6 +156,14 @@ templ AccountMenu(page ApplicationPage) {
 								}
 							}
 						</fieldset>
+					}
+					if page.AccountAction != nil {
+						@button.Button(button.Props{
+							Type: button.TypeSubmit, Form: signOutFormID, Size: button.SizeSm,
+							Variant: button.VariantGhost, Class: "application-signout-action",
+						}) {
+							{ page.Locale.Text("SignOut") }
+						}
 					}
 				</div>
 			</details>
@@ -194,5 +210,16 @@ templ AccountMenu(page ApplicationPage) {
 				@page.AccountAction
 			}
 		}
+	}
+}
+
+templ SignOutAction(locale localize.Locale) {
+	@button.Button(button.Props{
+		ID: "sign-out-action", Type: button.TypeSubmit, Form: signOutFormID,
+		Size: button.SizeSm, Variant: button.VariantGhost, Class: "application-signout-action",
+		Attributes: templ.Attributes{"role": "menuitem", "tabindex": "-1", "data-slot": "dropdown-menu-item"},
+	}) {
+		@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		{ locale.Text("SignOut") }
 	}
 }
