@@ -1,4 +1,4 @@
-.PHONY: init dev dev-watch build test test-e2e generate fmt tidy css component
+.PHONY: init dev dev-watch build test test-e2e test-bind generate fmt tidy css component
 
 .DEFAULT_GOAL := test
 
@@ -40,6 +40,17 @@ test: generate
 
 test-e2e: build
 	go test -tags e2e -count=1 ./tests/e2e
+
+BIND_TEST_VARIANT ?= trixie
+
+test-bind:
+	@case "$(BIND_TEST_VARIANT)" in \
+		trixie|isc) ;; \
+		*) echo 'Set BIND_TEST_VARIANT to trixie or isc.' >&2; exit 2 ;; \
+	esac
+	docker build --build-arg "BIND_VARIANT=$(BIND_TEST_VARIANT)" -t "bind-admin-bind-test:$(BIND_TEST_VARIANT)" tests/bind
+	docker run --rm --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
+		--cap-drop ALL --security-opt no-new-privileges "bind-admin-bind-test:$(BIND_TEST_VARIANT)"
 
 # Rebuild Tailwind utilities into the served stylesheet.
 # Not part of make test. The committed assets/css/ui.css is what the binary embeds.
