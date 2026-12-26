@@ -12,7 +12,8 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/dlukt/bind-admin/assets"
-	"github.com/dlukt/bind-admin/internal/views/pages"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
 const healthBody = "ok\n"
@@ -27,7 +28,9 @@ type Config struct {
 }
 
 type handler struct {
-	base *url.URL
+	base             *url.URL
+	catalog          *localize.Catalog
+	preferenceOrigin *http.CrossOriginProtection
 }
 
 // NewHandler builds the HTTP handler.
@@ -37,9 +40,24 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &handler{base: base}
+	catalog, err := localize.New()
+	if err != nil {
+		return nil, err
+	}
+	preferenceOrigin := http.NewCrossOriginProtection()
+	if err := preferenceOrigin.AddTrustedOrigin(base.String()); err != nil {
+		return nil, err
+	}
+	h := &handler{base: base, catalog: catalog, preferenceOrigin: preferenceOrigin}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", h.home)
+	for _, section := range layouts.Sections() {
+		path := section.Path
+		if path == "/" {
+			path = "/{$}"
+		}
+		mux.HandleFunc("GET "+path, h.sectionPage(section))
+	}
+	mux.HandleFunc("POST /preferences", h.savePreferences)
 	mux.HandleFunc("GET /healthz", h.healthz)
 	mux.Handle("GET /assets/", staticHandler(assets.Files))
 	return withSecurityHeaders(mux), nil
@@ -76,14 +94,6 @@ func ConfigFromEnv(getenv func(string) string) (Config, string, error) {
 		return Config{}, "", err
 	}
 	return cfg, addr, nil
-}
-
-func (h *handler) home(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	if err := pages.Home(h.canonical("/")).Render(r.Context(), w); err != nil {
-		http.Error(w, "render failed", http.StatusInternalServerError)
-	}
 }
 
 func (h *handler) canonical(path string) string {

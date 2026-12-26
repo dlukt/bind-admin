@@ -53,16 +53,15 @@ func TestHomeDocument(t *testing.T) {
 		`href="/assets/css/ui.css"`,
 		`src="/assets/js/datastar.js"`,
 		`src="/assets/js/shadcn-templ-`,
-		`<main id="main">`,
+		`<main id="main" class="application-main" tabindex="-1">`,
 	} {
 		if !strings.Contains(strings.ToLower(body), want) {
 			t.Errorf("home HTML missing %q", want)
 		}
 	}
-	_, afterTitle, _ := strings.Cut(body, "<title>")
-	title, _, ok := strings.Cut(afterTitle, "</title>")
-	if !ok || title == "" || !strings.Contains(body, "<h1>"+title+"</h1>") {
-		t.Fatal("home HTML must include a title and matching server-rendered heading")
+	if !strings.Contains(body, "<title>Overview · BIND Admin</title>") ||
+		!strings.Contains(body, "<h1>Overview</h1>") {
+		t.Fatal("home HTML must include the localized section title and heading")
 	}
 	if strings.Count(body, "<script ") != 2 || strings.Contains(body, "/assets/js/extensions/") {
 		t.Fatal("home must load only Datastar core and the UI behavior bundle")
