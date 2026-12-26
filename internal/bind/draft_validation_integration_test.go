@@ -21,7 +21,7 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 	existing, _ := NewZoneID(view, "IN", "existing.test.")
 	added, _ := NewZoneID(view, "IN", "added.test.")
 	for _, name := range []string{
-		"valid", "masterfile quoting and line endings", "bad configuration", "bad masterfile", "bad master include",
+		"valid", "remove zone with includes", "retargeted surviving include", "masterfile quoting and line endings", "bad configuration", "bad masterfile", "bad master include",
 		"unreadable configuration", "unreadable master include", "ungranted master include", "stale draft", "retargeted include",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -37,12 +37,21 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 			writeFile(t, cfg.MainConfig, "include \"bootstrap.conf\";\ninclude \""+absolute+"\";\n")
 			writeFile(t, filepath.Join(cfg.WorkDir, "bootstrap.conf"), "include \"where.conf\";\noptions { directory \"../effective\"; recursion no; };\n")
 			writeFile(t, filepath.Join(cfg.WorkDir, "where.conf"), "acl initial { any; };\n")
-			writeFile(t, filepath.Join(working, "where.conf"), "acl effective { any; };\n")
+			effectiveInclude := filepath.Join(working, "where.conf")
+			const effectiveACL = "acl effective { any; };\n"
+			if name == "retargeted surviving include" {
+				target := filepath.Join(working, "where-original.conf")
+				writeFile(t, target, effectiveACL)
+				link(t, target, effectiveInclude)
+			} else {
+				writeFile(t, effectiveInclude, effectiveACL)
+			}
 			writeFile(t, absolute, "include \"where.conf\";\nview \"queries\" { match-clients { initial; effective; };\n include \"zones.conf\";\n};\n")
 			zoneConf := filepath.Join(working, "zones.conf")
 			zoneText := "zone \"existing.test\" { type primary; include \"file.conf\"; \"data/existing.db\"; };\n"
 			writeFile(t, zoneConf, zoneText)
-			writeFile(t, filepath.Join(working, "file.conf"), "file")
+			writeFile(t, filepath.Join(working, "file.conf"), "include \"file-leaf.conf\";\n")
+			writeFile(t, filepath.Join(working, "file-leaf.conf"), "file")
 			masterPath := filepath.Join(makeDir(t, working, "data"), "existing.db")
 			masterText := candidateApex + "$INCLUDE records.inc\n"
 			writeFile(t, masterPath, masterText)
@@ -107,6 +116,9 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 			}
 
 			changes := []DraftChange{{Zone: added, Declaration: DraftCreate, MasterFile: addedMaster, MasterText: newMasterText}}
+			if name == "remove zone with includes" || name == "retargeted surviving include" {
+				changes = []DraftChange{{Zone: existing, Declaration: DraftRemove}}
+			}
 			if name == "valid" || name == "stale draft" || name == "retargeted include" {
 				changes = append(changes, DraftChange{Zone: existing, RRsets: []RRsetChange{
 					changeRRset("www", dns.TypeA, 300, "192.0.2.12"),
@@ -138,6 +150,13 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 					t.Fatal(err)
 				}
 				link(t, newTarget, alias)
+			case "retargeted surviving include":
+				newTarget := filepath.Join(working, "where-new.conf")
+				writeFile(t, newTarget, effectiveACL)
+				if err := os.Remove(effectiveInclude); err != nil {
+					t.Fatal(err)
+				}
+				link(t, newTarget, effectiveInclude)
 			}
 
 			result, err := instance.ValidateDraft(t.Context(), draft)
@@ -152,6 +171,13 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 			case "masterfile quoting and line endings":
 				if err != nil || !result.Passed() || len(result.Checks) != 3 {
 					t.Fatalf("candidate check = %+v, %v", result, err)
+				}
+			case "remove zone with includes":
+				if err != nil || !result.Passed() || len(result.Checks) != 2 {
+					t.Fatalf("candidate check = %+v, %v", result, err)
+				}
+				if data, err := os.ReadFile(masterPath); err != nil || string(data) != masterText {
+					t.Fatalf("validation modified the existing masterfile: %q, %v", data, err)
 				}
 			case "bad configuration", "bad masterfile", "bad master include":
 				want := Source{File: zoneConf, Line: 3}
@@ -180,7 +206,7 @@ func testDraftBINDValidation(t *testing.T, tools Tools) {
 					diagnostic.Source.File != relative || diagnostic.Source.Line != 1 {
 					t.Fatalf("candidate check = %+v, %v", result, err)
 				}
-			case "stale draft", "retargeted include":
+			case "stale draft", "retargeted include", "retargeted surviving include":
 				if !errors.Is(err, ErrDraftConflict) {
 					t.Fatalf("candidate check = %+v, %v", result, err)
 				}

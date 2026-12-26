@@ -394,7 +394,7 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 			}
 		}
 	}
-	draft := &Draft{configPaths: configPaths(d.inventory.MainConfig, d.inventory.WorkingDirectory, d.inventory.Includes)}
+	draft := &Draft{configPaths: d.candidateConfigPaths()}
 	if err := d.projectZones(ctx, plans, &draft.preview); err != nil {
 		return nil, err
 	}
@@ -423,6 +423,27 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 		return nil, err
 	}
 	return draft, nil
+}
+
+func (d *draftBuilder) candidateConfigPaths() []string {
+	inv := d.inventory
+	paths := make([]string, 0, len(inv.Includes)+2)
+	paths = append(paths, inv.MainConfig, inv.WorkingDirectory)
+	removed := make([]bool, len(inv.Includes)+1)
+	for i, include := range inv.Includes {
+		// Removing a declaration can remove an include and its whole
+		// subtree. Continue checking the targets of surviving occurrences.
+		removed[i+1] = removed[include.Parent]
+		if file := d.files[include.Source.File]; file != nil && file.config && !removed[i+1] {
+			removed[i+1] = slices.ContainsFunc(file.replacements, func(edit masterReplacement) bool {
+				return edit.start <= include.Source.Offset && include.Source.Offset < edit.end
+			})
+		}
+		if !removed[i+1] {
+			paths = append(paths, include.Target)
+		}
+	}
+	return paths
 }
 
 func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan, preview *DraftPreview) error {
