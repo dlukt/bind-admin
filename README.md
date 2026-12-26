@@ -42,7 +42,7 @@ creates an administrator only if the database has no administrator.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `BIND_ADMIN_AUTH_BACKEND` | `sqlite` | Account storage backend, either `sqlite` or `postgres`. |
-| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Directory containing `accounts.sqlite3`. `make dev` and `make dev-watch` default to `.bind-admin` in the project directory. |
+| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Private app state directory, including `accounts.sqlite3` on SQLite. `make dev` and `make dev-watch` default to `.bind-admin` in the project directory. |
 | `BIND_ADMIN_POSTGRES_DSN` | | Connection string for PostgreSQL 19 or newer. Required when `BIND_ADMIN_AUTH_BACKEND=postgres`. The account schema needs permission to create tables and indexes. |
 
 For an administrator in the development database, use
@@ -58,12 +58,57 @@ test schema, which the test removes when it finishes.
 BIND_ADMIN_TEST_POSTGRES_DSN='postgres://localhost/bind_admin_test' go test -count=1 ./internal/accounts
 ```
 
+## BIND setup
+
+Run the setup probe as the app's service user with the deployment environment.
+
+```sh
+./bin/server bind-setup
+```
+
+The JSON report lists the installed tool versions, RNDC connectivity, configured
+unit, and file access checks. Each capability reports whether its prerequisites
+are available. The app state directory requires read, write, and search access
+for the service user and private permissions, such as mode `0700`.
+
+| Variable | Debian default | Purpose |
+| --- | --- | --- |
+| `BIND_NAMED_CONF` | `/etc/bind/named.conf` | Main BIND configuration. |
+| `BIND_WORK_DIR` | `/var/cache/bind` | Working directory before BIND encounters `options { directory … }`. |
+| `BIND_MANAGED_ZONES_DIR` | `/var/lib/bind/bind-admin` | Directory for newly managed zones. |
+| `BIND_READ_ROOTS` | `/etc/bind:/var/cache/bind:/var/lib/bind:/usr/share/dns` | Colon-separated list of readable roots. |
+| `BIND_WRITE_ROOTS` | `/var/lib/bind/bind-admin` | Colon-separated list of writable roots. |
+| `BIND_ADMIN_STATE_DIR` | `/var/lib/bind-admin` | Private directory shared with the account setup. |
+| `BIND_NAMED` | `/usr/sbin/named` | Installed `named` executable. |
+| `BIND_NAMED_CHECKCONF` | `/usr/bin/named-checkconf` | Configuration checker executable. |
+| `BIND_NAMED_CHECKZONE` | `/usr/bin/named-checkzone` | Zone checker executable. |
+| `BIND_RNDC` | `/usr/sbin/rndc` | `rndc` executable. |
+| `BIND_RNDC_CONF` | Installed `rndc` default | Explicit operator-managed `rndc.conf`. |
+| `BIND_RNDC_KEY` | Installed `rndc` default | Fallback key file for `rndc` when it runs without a configuration file. |
+| `BIND_RNDC_SERVER`, `BIND_RNDC_PORT` | Installed `rndc` defaults | Optional control host or IP address and port. |
+| `BIND_UNIT` | `named.service` | Configured systemd service unit. |
+
+Use absolute BIND paths. A relative `BIND_ADMIN_STATE_DIR` is resolved from the
+app process's working directory. Setting either root list replaces its defaults.
+Grant the required read and write roots when overriding the main configuration
+or managed zone directory. The operator controls the roots and their parent
+directories. Relative includes use BIND's working directory at the point of
+the include, and symlinks are resolved within the configured grants.
+[BIND working directory](https://bind9.readthedocs.io/en/v9.20.32/reference.html#namedconf-statement-directory)
+
+`rndc` normally uses the local control channel on port 953. Supply connection
+credentials through the configured file. Relative includes in an explicit
+`BIND_RNDC_CONF` use that file's directory. Each tool process has a five-second
+deadline and a 64 KiB combined stdout and stderr limit.
+[`rndc` manual](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#rndc-name-server-control-utility)
+
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
 | `cmd/server` | Server entry point and listener |
 | `internal/accounts` | Local accounts, database setup, and session operations |
+| `internal/bind` | BIND configuration, bounded file access, and tool probes |
 | `internal/http` | Routes, environment configuration, security headers, and asset serving |
 | `internal/views` | templ pages and the application layout |
 | `internal/localize` | Embedded English and German message catalogs |
@@ -153,7 +198,7 @@ make test-bind BIND_TEST_VARIANT=isc
 
 Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and RNDC on `127.0.0.1:19530`. A temporary filesystem holds the working files and the per-run RNDC key.
 
-The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records.
+The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 

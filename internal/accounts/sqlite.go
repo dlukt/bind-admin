@@ -13,17 +13,16 @@ import (
 	"github.com/deicod/auth/core"
 	authsqlite "github.com/deicod/auth/sqlite"
 	"github.com/deicod/auth/sqlite/repos"
+	"github.com/dlukt/bind-admin/internal/appconfig"
 )
 
 func openSQLite(ctx context.Context, stateDir string) (*Store, error) {
-	if stateDir == "" {
-		stateDir = DefaultStateDir
-	}
-	path, err := filepath.Abs(filepath.Join(stateDir, "accounts.sqlite3"))
+	dir, err := appconfig.StateDir(stateDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve SQLite accounts path: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	path := filepath.Join(dir, "accounts.sqlite3")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create SQLite accounts directory: %w", err)
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

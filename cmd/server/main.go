@@ -21,6 +21,23 @@ func main() {
 	}
 }
 
+func runCommand(args []string, getenv func(string) string, input *os.File, output, prompt io.Writer) error {
+	if len(args) == 0 {
+		return run(getenv, output)
+	}
+	switch args[0] {
+	case "bootstrap-admin":
+		return bootstrapAdmin(args[1:], getenv, input, output, prompt)
+	case "bind-setup":
+		return bindSetup(args[1:], getenv, output)
+	case "-h", "--help":
+		_, err := fmt.Fprintf(output, "Usage: server\n%s\n%s\n", bootstrapUsage, bindSetupUsage)
+		return err
+	default:
+		return errors.New("unknown command. Run server --help for usage")
+	}
+}
+
 func run(getenv func(string) string, ready io.Writer) error {
 	cfg, addr, err := apphttp.ConfigFromEnv(getenv)
 	if err != nil {

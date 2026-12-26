@@ -9,8 +9,6 @@ import (
 	"github.com/deicod/auth/core"
 )
 
-const DefaultStateDir = "/var/lib/bind-admin"
-
 // Config selects the account database. An empty backend selects SQLite.
 type Config struct {
 	Backend     string

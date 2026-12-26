@@ -51,8 +51,12 @@ test-bind:
 		*) echo 'Set BIND_TEST_VARIANT to trixie or isc.' >&2; exit 2 ;; \
 	esac
 	docker build --build-arg "BIND_VARIANT=$(BIND_TEST_VARIANT)" -t "bind-admin-bind-test:$(BIND_TEST_VARIANT)" tests/bind
+	@set -e; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
+	GOOS=linux CGO_ENABLED=0 go test -c -tags bindintegration -o "$$scratch/bind.test" ./internal/bind; \
 	docker run --rm --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
-		--cap-drop ALL --security-opt no-new-privileges "bind-admin-bind-test:$(BIND_TEST_VARIANT)"
+		--cap-drop ALL --security-opt no-new-privileges \
+		--mount "type=bind,source=$$scratch/bind.test,target=/opt/bind-test/bind.test,readonly" \
+		--env "BIND_TEST_VARIANT=$(BIND_TEST_VARIANT)" "bind-admin-bind-test:$(BIND_TEST_VARIANT)"
 
 # Rebuild Tailwind utilities into the served stylesheet.
 # Not part of make test. The committed assets/css/ui.css is what the binary embeds.
