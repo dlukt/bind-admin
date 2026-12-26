@@ -25,12 +25,15 @@ const (
 	UpdatePreference Action = "preferences.update"
 	ViewPage         Action = "page.view"
 	CheckTransport   Action = "http.transport"
+	StartService     Action = "service.start"
+	StopService      Action = "service.stop"
+	RestartService   Action = "service.restart"
 )
 
 func Actions() []Action {
 	return []Action{
 		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
-		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, CheckTransport,
+		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, CheckTransport, StartService, StopService, RestartService,
 	}
 }
 

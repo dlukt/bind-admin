@@ -168,6 +168,32 @@ empty after rotation. The app extracts recognized, view-specific events and
 safe fields. It needs read permission on the file and search permission on
 its directory. Include the directory in `BIND_READ_ROOTS`.
 
+### Optional systemd service control
+
+**Operations** shows the observed load and runtime state of `BIND_UNIT` from
+systemd. Start, stop, and restart are available to app administrators when the
+BIND Admin service account has the corresponding delegation. Each operation
+records the configured unit, actor, and result in **Change history**.
+
+Install `sudo` and run the app under its own unprivileged account. The host
+needs the systemd system manager, the system bus, and `/usr/bin/systemctl`.
+Use `visudo -f /etc/sudoers.d/bind-admin` to grant each desired command. This
+example uses the `bind-admin` account and the default `named.service` unit.
+Replace them with your deployment's account and `BIND_UNIT`.
+
+```sudoers
+bind-admin ALL=(root) TIMEOUT=5 NOPASSWD: NOSETENV: /usr/bin/systemctl --system --no-ask-password --no-pager --job-mode fail start -- named.service
+bind-admin ALL=(root) TIMEOUT=5 NOPASSWD: NOSETENV: /usr/bin/systemctl --system --no-ask-password --no-pager --job-mode fail stop -- named.service
+bind-admin ALL=(root) TIMEOUT=5 NOPASSWD: NOSETENV: /usr/bin/systemctl --system --no-ask-password --no-pager --job-mode fail restart -- named.service
+```
+
+Keep the unit file, its drop-ins, and root-executed programs under administrator
+control. Use literal commands with `NOPASSWD` and `NOSETENV`. The service
+sandbox must allow `sudo` to gain its configured privileges. Validate the rule
+with `visudo -c` and run `server bind-setup` as the service account to check each
+action. After an unconfirmed result, refresh the observed state before retrying.
+[Debian sudoers manual](https://manpages.debian.org/trixie/sudo/sudoers.5.en.html)
+
 ## Project layout
 
 | Path | Purpose |
@@ -244,6 +270,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test` | Generate templ and run the Go tests |
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
+| `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
 | `make fmt` | Format templ and Go sources and regenerate templ output |

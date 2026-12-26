@@ -11,6 +11,8 @@ const applicationName = "BIND Admin"
 const AdministrationPath = "/administration"
 const JournalPath = "/journal"
 const ZoneDetailPath = "/zones/detail"
+const OperationsPath = "/operations"
+const ServiceControlPath = OperationsPath + "/service/"
 
 func AdministrationSection() Section {
 	return Section{
@@ -30,6 +32,10 @@ func ZonesSection() Section {
 	return Section{Path: "/zones", Title: "Zones", Icon: icon.Globe, Description: "ZonesDescription"}
 }
 
+func OperationsSection() Section {
+	return Section{Path: OperationsPath, Title: "Operations", Icon: icon.Activity, Description: "OperationsDescription"}
+}
+
 func Sections() []Section {
 	return []Section{
 		{Path: "/", Title: "Overview", Icon: icon.LayoutDashboard},
@@ -38,10 +44,7 @@ func Sections() []Section {
 			Description: "ConfigurationDescription",
 		},
 		ZonesSection(),
-		{
-			Path: "/operations", Title: "Operations", Icon: icon.Activity,
-			Description: "OperationsDescription",
-		},
+		OperationsSection(),
 		AdministrationSection(),
 		{Path: JournalPath, Title: "Journal", Icon: icon.History},
 	}

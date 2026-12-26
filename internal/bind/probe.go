@@ -46,17 +46,18 @@ type Capabilities struct {
 }
 
 type ProbeReport struct {
-	Unit            string       `json:"unit"`
-	MainConfig      PathProbe    `json:"mainConfig"`
-	InitialWorkDir  string       `json:"initialWorkingDirectory"`
-	WorkingDir      PathProbe    `json:"workingDirectory"`
-	ReadRoots       []PathProbe  `json:"readRoots"`
-	WriteRoots      []PathProbe  `json:"writeRoots"`
-	ManagedZonesDir PathProbe    `json:"managedZonesDirectory"`
-	StateDir        PathProbe    `json:"stateDirectory"`
-	Tools           ProbeTools   `json:"tools"`
-	Control         ProbeCheck   `json:"control"`
-	Capabilities    Capabilities `json:"capabilities"`
+	Unit            string        `json:"unit"`
+	MainConfig      PathProbe     `json:"mainConfig"`
+	InitialWorkDir  string        `json:"initialWorkingDirectory"`
+	WorkingDir      PathProbe     `json:"workingDirectory"`
+	ReadRoots       []PathProbe   `json:"readRoots"`
+	WriteRoots      []PathProbe   `json:"writeRoots"`
+	ManagedZonesDir PathProbe     `json:"managedZonesDirectory"`
+	StateDir        PathProbe     `json:"stateDirectory"`
+	Tools           ProbeTools    `json:"tools"`
+	Control         ProbeCheck    `json:"control"`
+	Capabilities    Capabilities  `json:"capabilities"`
+	Systemd         SystemdStatus `json:"systemd"`
 }
 
 func (b *Instance) Probe(ctx context.Context) ProbeReport {
@@ -101,6 +102,7 @@ func (b *Instance) Probe(ctx context.Context) ProbeReport {
 			RNDC:      rndc,
 		},
 		Control: control,
+		Systemd: b.SystemdStatus(ctx, true),
 	}
 	report.Capabilities = Capabilities{
 		ReadConfiguration:  report.MainConfig.Available && report.WorkingDir.Available,

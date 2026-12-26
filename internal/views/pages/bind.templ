@@ -20,14 +20,14 @@ templ BindService(page layouts.ApplicationPage, data ServiceData) {
 				@bindRefresh(page.Locale)
 			</form>
 		</div>
-		@ServiceStatus(page.Locale, data)
+		@ServiceStatus(page.Locale, data, page.CSRF)
 		if page.Section.Path == "/" {
 			@sectionLinks(page)
 		}
 	}
 }
 
-templ ServiceStatus(locale localize.Locale, data ServiceData) {
+templ ServiceStatus(locale localize.Locale, data ServiceData, csrf string) {
 	<div id={ ServiceStatusID } class="bind-stack">
 		<section class="bind-panel" aria-labelledby="bind-service-title">
 			<div class="bind-panel-heading">
@@ -62,6 +62,9 @@ templ ServiceStatus(locale localize.Locale, data ServiceData) {
 				@bindDate(locale, "BindConfigured", data.Status.LastConfigured)
 			</dl>
 		</section>
+		if data.Systemd != nil {
+			@systemdPanel(locale, *data.Systemd, csrf)
+		}
 		if data.Status.TransfersRunning != nil || data.Status.TransfersQueued != nil || data.Status.FirstRefresh != nil {
 			<section class="bind-panel" aria-labelledby="bind-transfer-title">
 				<h2 id="bind-transfer-title">{ locale.Text("BindTransfers") }</h2>
