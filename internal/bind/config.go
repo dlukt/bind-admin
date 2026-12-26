@@ -2,6 +2,7 @@
 package bind
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"path/filepath"
@@ -25,6 +26,7 @@ type Config struct {
 	StatusLog       string
 	Tools           Tools
 	RNDC            RNDCConfig
+	DNSTargets      []DNSViewTarget
 }
 
 type Tools struct {
@@ -89,6 +91,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		}
 		cfg.RNDC.Port = uint16(port)
 	}
+	if value := getenv("BIND_DNS_TARGETS"); value != "" {
+		if err := json.Unmarshal([]byte(value), &cfg.DNSTargets); err != nil {
+			return Config{}, errDNSViewTargets
+		}
+	}
 	return cfg.resolved()
 }
 
@@ -147,6 +154,10 @@ func (cfg Config) resolved() (Config, error) {
 	}
 	if cfg.RNDC.Server != "" && !validServer(cfg.RNDC.Server) {
 		return Config{}, fmt.Errorf("BIND_RNDC_SERVER must be a hostname or IP address")
+	}
+	cfg.DNSTargets = slices.Clone(cfg.DNSTargets)
+	if err := validateDNSTargets(cfg.DNSTargets); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }

@@ -170,7 +170,7 @@ func TestDraftFileTransactionRecoveryBetweenReplacements(t *testing.T) {
 	if err != nil || !validation.Passed() {
 		t.Fatalf("validate fixture: %+v, %v", validation, err)
 	}
-	tx, err := b.prepareFileTransaction(t.Context(), state, draft)
+	tx, err := b.prepareFileTransaction(t.Context(), state, draft, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package bind
 import (
 	"errors"
 	"math"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,6 +212,49 @@ func TestDraftRechecksSOASerialBeforeWriting(t *testing.T) {
 			assertFileText(t, path, strings.Replace(serialFixtureMaster(strconv.FormatUint(uint64(tc.after), 10)), "192.0.2.2\n", "192.0.2.20\n", 1))
 		})
 	}
+}
+
+func TestLateSharedSOAInput(t *testing.T) {
+	cfg := transactionTestConfig(t)
+	cfg.DNSTargets = []DNSViewTarget{
+		{View: "internal", Address: netip.MustParseAddrPort("127.0.0.1:53")},
+	}
+	cfg.Tools.RNDC = filepath.Join(cfg.WorkDir, "test-rndc")
+	writeExecutable(t, cfg.Tools.RNDC, `#!/bin/sh
+case "$*" in
+'zonestatus example.test. IN internal') serial=10 ;;
+'zonestatus example.test. IN public') serial=80 ;;
+*) exit 99 ;;
+esac
+printf '%s\n' 'name: example.test.' 'type: primary' "serial: $serial" 'secure: no'
+`)
+	writeFile(t, cfg.MainConfig, `view "internal" { zone "example.test" { type primary; file "internal.db"; }; };
+view "public" { zone "example.test" { type primary; file "public.db"; }; };
+`)
+	const records = "$TTL 5m\n$INCLUDE \"soa.inc\"\n@ NS ns\nns A 192.0.2.1\nwww A 192.0.2.2\n"
+	const originalSOA = "@ SOA ns hostmaster 10 1h 15m 1w 5m\n"
+	soa := filepath.Join(cfg.WorkDir, "soa.inc")
+	writeFile(t, soa, originalSOA)
+	internal := filepath.Join(cfg.WorkDir, "internal.db")
+	writeFile(t, internal, records)
+	public := filepath.Join(cfg.WorkDir, "public.db")
+	writeFile(t, public, serialFixtureMaster("80"))
+	b := openInstance(t, cfg)
+	id := ZoneID{View: "internal", Class: "IN", Name: "example.test."}
+	draft, err := b.ProposeDraft(t.Context(), DraftChange{Zone: id, RRsets: []RRsetChange{changeRRset("www", dns.TypeA, 300, "192.0.2.3")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertProposedSerial(t, draft.Preview(), id, 11)
+	writeFile(t, public, records)
+	result, err := b.ActivateDraft(t.Context(), draft)
+	if !errors.Is(err, ErrDraftConflict) || result.Conflict == nil || result.TransactionID != "" {
+		t.Fatalf("new shared SOA reference was skipped: transaction=%t conflict=%t err=%v", result.TransactionID != "", result.Conflict != nil, err)
+	}
+	assertProposedSerial(t, *result.Conflict, id, 81)
+	assertProposedSerial(t, *result.Conflict, ZoneID{View: "public", Class: "IN", Name: "example.test."}, 81)
+	assertFileText(t, soa, originalSOA)
+	assertFileText(t, internal, records)
 }
 
 func assertProposedSerial(t *testing.T, preview DraftPreview, id ZoneID, want uint32) {

@@ -137,6 +137,7 @@ for the service user and private permissions, such as mode `0700`.
 | `BIND_RNDC_CONF` | Installed `rndc` default | Explicit operator-managed `rndc.conf`. |
 | `BIND_RNDC_KEY` | Installed `rndc` default | Fallback key file for `rndc` when it runs without a configuration file. |
 | `BIND_RNDC_SERVER`, `BIND_RNDC_PORT` | Installed `rndc` defaults | Optional control host or IP address and port. |
+| `BIND_DNS_TARGETS` | `127.0.0.1:53` for the implicit IN view | JSON list of DNS verification destinations and optional client addresses per view and class. |
 | `BIND_STATUS_LOG` | | Optional absolute path to a BIND text log inside a readable root. |
 | `BIND_UNIT` | `named.service` | Configured systemd service unit. |
 
@@ -153,6 +154,46 @@ credentials through the configured file. Relative includes in an explicit
 `BIND_RNDC_CONF` use that file's directory. Each tool process has a five-second
 deadline and a 64 KiB combined stdout and stderr limit.
 [`rndc` manual](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#rndc-name-server-control-utility)
+
+For zone activation, give each affected explicit view its own DNS destination
+or client address. Match these settings to the view's BIND ACLs. The app binds
+each verification query to the given client address and sends it without
+recursion. Port numbers are required and the class defaults to IN.
+
+```sh
+export BIND_DNS_TARGETS='[
+  {"view":"internal","address":"127.0.0.1:53","source":"127.0.0.2"},
+  {"view":"public","address":"127.0.0.1:53","source":"127.0.0.1"}
+]'
+```
+
+Activation holds the instance lock through file installation and checks the
+loaded serial via RNDC and the authoritative DNS response in each affected
+view. If activation fails, the app restores the protected originals and
+checks the restored service. When the candidate might have been published,
+restoration advances the SOA serial according to RFC 1982. Startup resumes
+recovery for an interrupted activation.
+
+If recovery needs operator action, the service logs the transaction ID,
+protected image paths, file state, zone IDs and failed operation. Restore
+access to the original files, RNDC or the DNS targets as applicable and
+restart BIND Admin to retry. If the files must be reconciled manually, keep
+the app stopped and use the originals and restoration images from the
+transaction directory. Compare checksums before replacing files. Remove a
+file created by the transaction only if its checksum matches the candidate.
+Restore ownership, mode and ACLs from the protected manifest.
+
+Before reloading an existing zone, compare the proposed restoration serial
+against the original, candidate and currently served serials. If a candidate
+could have been served, select a restoration serial that follows all these
+values under RFC 1982. Run `named-checkconf -z`, apply the reported
+`rndc reconfig` and `rndc reload <zone> <class> <view>` operations, then check
+`rndc zonestatus <zone> <class> <view>` and the authoritative SOA and data with
+`dig -r -b <source> @<address> -p <port> <zone> <class> SOA +norecurse`.
+Omit `-b <source>` when the target uses the default client address. Once both
+the files and service are verified, preserve the transaction by renaming the
+`pending` directory to its recorded transaction ID in the same private store.
+[RFC 1982](https://www.rfc-editor.org/rfc/rfc1982)
 
 Open **Overview** or **Operations** to see the installed version, RNDC status
 and incoming transfer counts. **Configuration** lists readable files, include

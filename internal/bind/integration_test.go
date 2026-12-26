@@ -196,6 +196,9 @@ func TestIsolatedBind(t *testing.T) {
 	if events, err := instance.ReadStatusLog(t.Context()); err != nil || len(events) != 0 {
 		t.Fatalf("unexpected status events for healthy zones = %+v, %v", events, err)
 	}
+	t.Run("activation", func(t *testing.T) {
+		testDraftActivationWithBIND(t, cfg)
+	})
 
 	// Verify actual directory permissions and a failed control connection
 	// with the same unprivileged user as the live smoke test.
@@ -207,7 +210,7 @@ func TestIsolatedBind(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	cfg.RNDC.Port++
+	cfg.RNDC.Port += 2
 	cfg.ReadRoots = append(cfg.ReadRoots, filepath.Join(workDir, "missing"))
 	degraded := openInstance(t, cfg).Probe(t.Context())
 	want.WriteManagedZones = false
