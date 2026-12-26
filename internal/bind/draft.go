@@ -57,6 +57,9 @@ type Draft struct {
 	bases   []FileRevision
 	files   []DraftFileEdit
 	preview DraftPreview
+
+	configPaths []string
+	masterPaths map[string]string
 }
 
 // BaseRevisions contains both edited files and files used as input when
@@ -71,6 +74,7 @@ type DraftPreview struct {
 	Zones       []DraftZone
 	Reconfigure bool
 	Reload      []ZoneID
+	Validation  DraftValidation
 }
 
 type DraftView struct {
@@ -116,11 +120,12 @@ type draftZonePlan struct {
 }
 
 type draftBuilder struct {
-	instance  *Instance
-	inventory *Inventory
-	bases     map[string]FileRevision
-	files     map[string]*draftFile
-	remaining int64
+	instance    *Instance
+	inventory   *Inventory
+	bases       map[string]FileRevision
+	files       map[string]*draftFile
+	remaining   int64
+	masterPaths map[string]string
 }
 
 const draftMaxChanges = 64
@@ -139,6 +144,7 @@ func (b *Instance) ProposeDraft(ctx context.Context, changes ...DraftChange) (*D
 	builder := draftBuilder{
 		instance: b, inventory: inv, bases: make(map[string]FileRevision),
 		files: make(map[string]*draftFile), remaining: masterReadLimit,
+		masterPaths: make(map[string]string),
 	}
 	for _, path := range inv.Files {
 		builder.bases[path] = FileRevision{Path: path, Exists: true, Digest: sha256.Sum256([]byte(inv.files[path].text))}
@@ -325,6 +331,13 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 }
 
 func (d *draftBuilder) rememberMasterBases(master *MasterFile, newPath string) error {
+	for name, path := range master.targets {
+		name = absoluteBINDPath(d.inventory.WorkingDirectory, name)
+		if prior := d.masterPaths[name]; prior != "" && prior != path {
+			return ErrDraftConflict
+		}
+		d.masterPaths[name] = path
+	}
 	for _, name := range master.paths {
 		revision := FileRevision{Path: name, Exists: name != newPath}
 		if revision.Exists {
@@ -381,10 +394,11 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 			}
 		}
 	}
-	draft := &Draft{}
+	draft := &Draft{configPaths: configPaths(d.inventory.MainConfig, d.inventory.WorkingDirectory, d.inventory.Includes)}
 	if err := d.projectZones(ctx, plans, &draft.preview); err != nil {
 		return nil, err
 	}
+	draft.masterPaths = d.masterPaths
 	previewBytes := 0
 	for _, path := range slices.Sorted(maps.Keys(d.bases)) {
 		base := d.bases[path]

@@ -92,6 +92,7 @@ type positionedConfigToken struct {
 
 type configStatement struct {
 	start, open, close, end configPosition
+	argument                configPosition
 	keyword                 string
 	head, trailing          string
 	opaque                  string
@@ -192,6 +193,9 @@ func (s *configScan) readStatement(ctx context.Context, token positionedConfigTo
 		case 0, '}':
 			return configStatement{}, stmt.start.problem(syntaxError("statement is missing a semicolon"))
 		case 'w', '"':
+			if !stmt.hasBlock() && stmt.argument.file == nil && token.pos != stmt.start {
+				stmt.argument = token.pos
+			}
 			if !stmt.hasBlock() && token.pos.file != stmt.start.file {
 				paths := stmt.argumentFiles
 				if len(paths) == 0 || paths[len(paths)-1] != token.pos.file.path {

@@ -29,8 +29,9 @@ type masterStatement struct {
 }
 
 type masterLexer struct {
-	text string
-	pos  int
+	text     string
+	pos      int
+	pathScan bool
 }
 
 func (l *masterLexer) next() (masterStatement, error) {
@@ -46,7 +47,7 @@ func (l *masterLexer) next() (masterStatement, error) {
 	for l.pos < len(l.text) {
 		start := l.pos
 		switch l.text[start] {
-		case ' ', '\t', '\r':
+		case ' ', '\t':
 			l.pos++
 			continue
 		case ';':
@@ -58,8 +59,11 @@ func (l *masterLexer) next() (masterStatement, error) {
 				l.pos = len(l.text)
 			}
 			continue
-		case '\n':
+		case '\r', '\n':
 			l.pos++
+			if l.text[start] == '\r' && l.pos < len(l.text) && l.text[l.pos] == '\n' {
+				l.pos++
+			}
 			if depth > 0 {
 				continue
 			}
@@ -81,7 +85,11 @@ func (l *masterLexer) next() (masterStatement, error) {
 			depth--
 			l.pos++
 		default:
-			if err := l.word(); err != nil {
+			word := l.word
+			if l.pathScan {
+				word = l.pathWord
+			}
+			if err := word(); err != nil {
 				return stmt, err
 			}
 			if len(stmt.tokens) == 0 {
@@ -101,6 +109,51 @@ func (l *masterLexer) next() (masterStatement, error) {
 	flushCode()
 	stmt.nextLine = l.pos
 	return stmt, nil
+}
+
+// For path discovery, quoted strings are distinct BIND tokens even when
+// adjacent to another token. The editor's record lexer also groups values
+// such as alpn="h2,h3" for RR processing.
+func (l *masterLexer) pathWord() error {
+	if l.text[l.pos] == '"' {
+		l.pos++
+		for l.pos < len(l.text) {
+			char := l.text[l.pos]
+			l.pos++
+			switch char {
+			case '"':
+				return nil
+			case '\\':
+				if l.pos < len(l.text) {
+					l.pos++
+				}
+			case '\n', 0:
+				return errMasterQuote
+			}
+		}
+		return errMasterQuote
+	}
+	for l.pos < len(l.text) {
+		switch l.text[l.pos] {
+		case ' ', '\t', '\r', '\n', '"', ';', '(', ')':
+			return nil
+		case 0:
+			return ErrMasterSyntax
+		case '\\':
+			l.pos++
+			if l.pos == len(l.text) {
+				return errMasterEscape
+			}
+			if l.text[l.pos] == 0 {
+				return ErrMasterSyntax
+			}
+			if l.text[l.pos] == '\n' || l.text[l.pos] == '\r' {
+				return nil
+			}
+		}
+		l.pos++
+	}
+	return nil
 }
 
 func (l *masterLexer) word() error {

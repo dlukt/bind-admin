@@ -57,6 +57,7 @@ type configInput struct {
 
 type configScan struct {
 	instance  *Instance
+	open      func(directory, name string) (io.ReadCloser, string, error)
 	directory string
 	active    map[string]bool
 	inputs    []configInput
@@ -71,11 +72,18 @@ type configScan struct {
 }
 
 func (b *Instance) scanConfig(ctx context.Context) (*configScan, error) {
+	return b.scanConfigFrom(ctx, func(directory, name string) (io.ReadCloser, string, error) {
+		return b.OpenRead(directory, name)
+	})
+}
+
+func (b *Instance) scanConfigFrom(ctx context.Context, open func(directory, name string) (io.ReadCloser, string, error)) (*configScan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	scan := &configScan{
 		instance:  b,
+		open:      open,
 		directory: b.cfg.WorkDir,
 		active:    make(map[string]bool),
 		remaining: configReadLimit,
@@ -123,7 +131,7 @@ func (s *configScan) readFile(name string) (*configFile, error) {
 	if len(s.inputs) == includeDepth || s.remaining <= 0 {
 		return nil, errConfigLimit
 	}
-	file, path, err := s.instance.OpenRead(s.directory, name)
+	file, path, err := s.open(s.directory, name)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +230,7 @@ func (s *configScan) includeFile(stmt configStatement, scope configScope) error 
 	}
 	s.includes = append(s.includes, Include{
 		Source: stmt.source(), Name: name, Parent: stmt.start.include,
-		scope: scope, resume: stmt.end,
+		scope: scope, resume: stmt.end, argument: stmt.argument,
 	})
 	return s.pushFile(name, len(s.includes))
 }

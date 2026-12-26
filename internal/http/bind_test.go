@@ -62,9 +62,15 @@ view "shared" { zone "example.test" { in-view "internal"; }; };
 2026-12-26T14:02:00Z zoneload: error: zone example.test/IN/private-public: loading from master file `+bindTestSecret+` failed: permission denied
 2026-12-26T14:03:00Z zoneload: error: zone hidden.test/IN/private-public: not loaded due to errors.
 `)
-	cfg.WorkDir, cfg.StateDir, cfg.ManagedZonesDir = dir, dir, dir
+	cfg.WorkDir, cfg.ManagedZonesDir = dir, dir
+	cfg.StateDir = filepath.Join(dir, "state")
+	if err := os.Mkdir(cfg.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	cfg.ReadRoots, cfg.WriteRoots = []string{dir}, []string{dir}
 	cfg.Tools.Named = write("named", "#!/bin/sh\nprintf 'BIND 9.20.32 (Stable Release)\\n'\n")
+	cfg.Tools.CheckConf = write("named-checkconf", "#!/bin/sh\nexit 0\n")
+	cfg.Tools.CheckZone = write("named-checkzone", "#!/bin/sh\nexit 0\n")
 	cfg.Tools.RNDC = write("rndc", `#!/bin/sh
 set -eu
 case "$*" in
