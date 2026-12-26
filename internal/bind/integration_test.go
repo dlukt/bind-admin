@@ -26,6 +26,7 @@ func TestIsolatedBind(t *testing.T) {
 		"BIND_RNDC_CONF":         filepath.Join(workDir, "rndc.conf"),
 		"BIND_RNDC_SERVER":       "127.0.0.1",
 		"BIND_RNDC_PORT":         "19530",
+		"BIND_STATUS_LOG":        filepath.Join(workDir, "named.log"),
 	}
 	if os.Getenv("BIND_TEST_VARIANT") == "isc" {
 		env["BIND_NAMED"] = "/usr/local/sbin/named"
@@ -61,6 +62,11 @@ func TestIsolatedBind(t *testing.T) {
 	out, err := instance.Status(t.Context())
 	if err != nil || !strings.Contains(out, "server is up and running") {
 		t.Fatalf("isolated rndc status = %q, %v", out, err)
+	}
+
+	live, err := instance.ServiceStatus(t.Context())
+	if err != nil || live.Zones == nil || *live.Zones != 2 || live.TransfersRunning == nil || *live.TransfersRunning != 0 {
+		t.Fatalf("isolated service status = %+v, %v", live, err)
 	}
 
 	inv, err := instance.Inventory(t.Context())
@@ -106,6 +112,20 @@ func TestIsolatedBind(t *testing.T) {
 	t.Run("zone_declarations", func(t *testing.T) {
 		testZoneDeclarationsWithBIND(t, cfg.Tools.CheckConf)
 	})
+
+	for view, serial := range map[string]uint32{"internal": 1, "public": 2} {
+		id, err := NewZoneID(view, "IN", "example.test.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime, err := instance.ZoneStatus(t.Context(), requireZone(t, inv, id))
+		if err != nil || runtime.Serial != serial || runtime.Signed || runtime.Loaded.IsZero() {
+			t.Fatalf("isolated zone status in %s = %+v, %v", view, runtime, err)
+		}
+	}
+	if events, err := instance.RecentZoneEvents(t.Context()); err != nil || len(events) != 0 {
+		t.Fatalf("unexpected status events for healthy zones = %+v, %v", events, err)
+	}
 
 	// Verify actual directory permissions and a failed control connection
 	// with the same unprivileged user as the live smoke test.

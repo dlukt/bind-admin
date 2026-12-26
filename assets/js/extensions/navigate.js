@@ -64,8 +64,11 @@ attribute({
     // state across cancellations; the next request inherits any dirty DOM.
     let uncommittedPatch = false;
     let nativeBypass = false;
+    let renderedPath = window.location.pathname + window.location.search;
 
     const onPopstate = () => {
+      // Fragment navigation keeps the current form results and focus.
+      if (renderedPath === window.location.pathname + window.location.search) return;
       // A full document restores the URL, controls and server-rendered data
       // together. Never display DOM snapshots from a different filter.
       active?.abort();
@@ -144,7 +147,7 @@ attribute({
       };
 
       document.addEventListener("datastar-fetch", onFetch);
-      if (status) status.textContent = "Loading…";
+      if (status) status.textContent = status.dataset.dsxNavigationLoading ?? "Loading…";
 
       const run = async () => {
         try {
@@ -155,6 +158,7 @@ attribute({
               contentType: "form",
               requestCancellation: controller,
               retry: "never",
+              retryMaxCount: 0,
               openWhenHidden: true,
             },
           );
@@ -168,6 +172,7 @@ attribute({
             window.history.pushState(window.history.state, "", canonical);
           }
           syncRouteTargets(canonical);
+          renderedPath = canonical;
           // At this point all fragments and their canonical URL are committed.
           uncommittedPatch = false;
           if (status) status.textContent = "";
@@ -181,7 +186,7 @@ attribute({
             window.location.reload();
             return;
           }
-          if (status) status.textContent = "Could not update results. Try again or reload.";
+          if (status) status.textContent = status.dataset.dsxNavigationError ?? "Could not update results. Try again or reload.";
           console.error("dsx-navigate:", cause);
         } finally {
           document.removeEventListener("datastar-fetch", onFetch);

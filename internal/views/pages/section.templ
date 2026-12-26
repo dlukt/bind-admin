@@ -5,23 +5,18 @@ import (
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
-templ Section(page layouts.ApplicationPage) {
-	@layouts.Application(page) {
-		<h1>{ page.Title() }</h1>
-		if page.Section.Path == "/" {
-			<div class="application-section-grid">
-				for _, section := range page.Sections {
-					if section.Path != "/" {
-						<a class="application-section-link" href={ templ.SafeURL(section.Path) }>
-							<span class="application-section-icon">@section.Icon(icon.Props{Size: 19, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
-							<h2>{ page.Locale.Text(section.Title) }</h2>
-							<p>{ page.Locale.Text(section.Description) }</p>
-						</a>
+templ sectionLinks(page layouts.ApplicationPage) {
+	<div class="application-section-grid">
+		for _, section := range page.Sections {
+			if section.Path != "/" {
+				<a class="application-section-link" href={ templ.SafeURL(section.Path) }>
+					<span class="application-section-icon">@section.Icon(icon.Props{Size: 19, Attributes: templ.Attributes{"aria-hidden": "true"}})</span>
+					<h2>{ page.Locale.Text(section.Title) }</h2>
+					if section.Description != "" {
+						<p>{ page.Locale.Text(section.Description) }</p>
 					}
-				}
-			</div>
-		} else {
-			<p class="application-empty">{ page.Locale.Text(page.Section.Empty) }</p>
+				</a>
+			}
 		}
-	}
+	</div>
 }

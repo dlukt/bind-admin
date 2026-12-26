@@ -21,6 +21,7 @@ templ Application(page ApplicationPage) {
 		Canonical: page.Canonical,
 		Language:  page.Locale.Language,
 		Theme:     page.Theme,
+		Navigate:  page.Navigate,
 	}) {
 		<a class="skip-link" href="#main">{ page.Locale.Text("SkipToContent") }</a>
 		<noscript><span id="application-no-script" hidden></span></noscript>

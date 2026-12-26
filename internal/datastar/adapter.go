@@ -110,7 +110,7 @@ func WritePatch(w http.ResponseWriter, r *http.Request, status int, id string, c
 
 // WriteSSE frames element patches and one signal object with the official SDK.
 // It does not call ExecuteScript, Redirect, or any text/javascript response.
-// The SDK flushes Cache-Control: no-cache itself; that header is not overridden.
+// An explicit cache policy from the caller is preserved before the SDK flushes.
 func WriteSSE(w http.ResponseWriter, r *http.Request, elements []Element, signals any) error {
 	if len(elements) == 0 {
 		return errors.New("sse response needs an element patch")
@@ -126,8 +126,16 @@ func WriteSSE(w http.ResponseWriter, r *http.Request, elements []Element, signal
 			return errors.New("missing patch component")
 		}
 	}
-	w.Header().Set("Vary", "Datastar-Request")
-	sse := sdk.NewSSE(w, r)
+	headers := w.Header()
+	if headers.Get("Vary") == "" {
+		headers.Set("Vary", "Datastar-Request")
+	}
+	cachePolicy := headers.Get("Cache-Control")
+	sse := sdk.NewSSE(w, r, func(*sdk.ServerSentEventGenerator) {
+		if cachePolicy != "" {
+			headers.Set("Cache-Control", cachePolicy)
+		}
+	})
 	for _, el := range elements {
 		if err := sse.PatchElementTempl(el.Component, sdk.WithSelectorID(el.ID), sdk.WithModeOuter()); err != nil {
 			return err

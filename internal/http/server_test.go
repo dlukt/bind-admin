@@ -52,6 +52,7 @@ func TestHomeDocument(t *testing.T) {
 		`href="/assets/css/tokens.css"`,
 		`href="/assets/css/ui.css"`,
 		`src="/assets/js/datastar.js"`,
+		`src="/assets/js/extensions/navigate.js"`,
 		`src="/assets/js/shadcn-templ-`,
 		`<main id="main" class="application-main" tabindex="-1">`,
 	} {
@@ -63,8 +64,8 @@ func TestHomeDocument(t *testing.T) {
 		!strings.Contains(body, "<h1>Overview</h1>") {
 		t.Fatal("home HTML must include the localized section title and heading")
 	}
-	if strings.Count(body, "<script ") != 2 || strings.Contains(body, "/assets/js/extensions/") {
-		t.Fatal("home must load only Datastar core and the UI behavior bundle")
+	if strings.Count(body, "<script ") != 3 {
+		t.Fatal("home must load Datastar core, navigation, and the UI behavior bundle")
 	}
 	assertDocumentNonce(t, rec)
 }

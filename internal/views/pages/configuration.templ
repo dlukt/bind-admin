@@ -1,0 +1,154 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ Configuration(page layouts.ApplicationPage, data ConfigurationData) {
+	@layouts.Application(page) {
+		<h1>{ page.Title() }</h1>
+		<form class="bind-filters" action="/configuration" method="get" role="search" aria-label={ page.Locale.Text("BindConfigurationFilters") } data-dsx-navigate="navigationURL">
+			<div class="bind-fields">
+				@bindSearch(page.Locale, "configuration-query", "BindConfigurationSearch", data.Filter.Query)
+				<div class="bind-field">
+					<label for="configuration-kind">{ page.Locale.Text("BindConfigurationKind") }</label>
+					<select id="configuration-kind" name="kind">
+						<option value="">{ page.Locale.Text("BindAll") }</option>
+						for _, kind := range []string{"files", "includes", "views", "directives"} {
+							<option value={ kind } selected?={ data.Filter.Kind == kind }>{ page.Locale.Text("BindConfigurationKind." + kind) }</option>
+						}
+					</select>
+				</div>
+			</div>
+			@bindFilterActions(page.Locale, page.Section.Path, data.Filter != (ConfigurationFilter{}))
+		</form>
+		@ConfigurationResults(page.Locale, data)
+	}
+}
+
+templ ConfigurationResults(locale localize.Locale, data ConfigurationData) {
+	<div id={ ConfigurationResultsID } class="bind-stack">
+		if data.Problem.Message != "" {
+			@bindIssue(locale, data.Problem)
+		} else if data.count() == 0 {
+			<p class="application-empty" role="status">{ locale.Text("BindNoConfigurationMatches") }</p>
+		} else {
+			<p class="bind-note bind-result-count" role="status">
+				<strong>{ strconv.Itoa(data.count()) }</strong>
+				if data.count() == 1 {
+					{ locale.Text("BindConfigurationResultOne") }
+				} else {
+					{ locale.Text("BindConfigurationResultCount") }
+				}
+			</p>
+			if len(data.Files) > 0 {
+				<section class="bind-panel" aria-labelledby="bind-files-title">
+					<h2 id="bind-files-title">{ locale.Text("BindConfigurationKind.files") }</h2>
+					<ul class="bind-files">
+						for _, file := range data.Files {
+							<li>
+								<code>{ file }</code>
+								if file == data.MainConfig {
+									<span class="bind-note">{ locale.Text("BindMainFile") }</span>
+								}
+							</li>
+						}
+					</ul>
+				</section>
+			}
+			if len(data.Includes) > 0 {
+				<section aria-labelledby="bind-includes-title">
+					<h2 id="bind-includes-title" class="bind-table-heading">{ locale.Text("BindIncludeGraph") }</h2>
+					<div class="bind-table-region" tabindex="0" role="region" aria-labelledby="bind-includes-title">
+						<table class="bind-table">
+							<thead>
+								<tr>
+									<th scope="col">{ locale.Text("BindIncludeSource") }</th>
+									<th scope="col">{ locale.Text("BindIncludedFile") }</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, include := range data.Includes {
+									<tr>
+										<td><code>{ sourceLocation(include.Source) }</code></td>
+										<td><code>{ include.Target }</code></td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			}
+			if len(data.Views) > 0 {
+				<section aria-labelledby="bind-views-title">
+					<h2 id="bind-views-title" class="bind-table-heading">{ locale.Text("BindConfigurationKind.views") }</h2>
+					<div class="bind-table-region" tabindex="0" role="region" aria-labelledby="bind-views-title">
+						<table class="bind-table">
+							<thead>
+								<tr>
+									<th scope="col">{ locale.Text("BindView") }</th>
+									<th scope="col">{ locale.Text("BindClass") }</th>
+									<th scope="col">{ locale.Text("BindDeclaration") }</th>
+									<th scope="col"><code>recursion</code></th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, view := range data.Views {
+									<tr>
+										<th scope="row"><code>{ view.Name }</code></th>
+										<td><code>{ view.Class }</code></td>
+										<td>
+											if view.Implicit {
+												{ locale.Text("BindImplicitView") }
+											} else {
+												<code>{ sourceLocation(view.Source) }</code>
+											}
+										</td>
+										<td><code>{ view.Recursion }</code></td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			}
+			if len(data.Directives) > 0 {
+				@directiveTable(locale, "bind-directives-title", "BindConfigurationKind.directives", data.Directives)
+			}
+		}
+	</div>
+}
+
+templ directiveTable(locale localize.Locale, headingID, title string, directives []bind.DirectiveSummary) {
+	<section aria-labelledby={ headingID }>
+		<h2 id={ headingID } class="bind-table-heading">{ locale.Text(title) }</h2>
+		<div class="bind-table-region" tabindex="0" role="region" aria-labelledby={ headingID }>
+			<table class="bind-table">
+				<thead>
+					<tr>
+						<th scope="col">{ locale.Text("BindDirective") }</th>
+						<th scope="col">{ locale.Text("BindValue") }</th>
+						<th scope="col">{ locale.Text("BindDeclaration") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, directive := range directives {
+						<tr>
+							<th scope="row"><code>{ directive.Name }</code></th>
+							<td><code>{ directive.Value }</code></td>
+							<td>
+								if directive.Source.File != "" {
+									<code>{ sourceLocation(directive.Source) }</code>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}

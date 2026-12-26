@@ -10,6 +10,7 @@ const applicationName = "BIND Admin"
 
 const AdministrationPath = "/administration"
 const JournalPath = "/journal"
+const ZoneDetailPath = "/zones/detail"
 
 func AdministrationSection() Section {
 	return Section{
@@ -22,8 +23,11 @@ type Section struct {
 	Path        string
 	Title       string
 	Description string
-	Empty       string
 	Icon        func(...icon.Props) templ.Component
+}
+
+func ZonesSection() Section {
+	return Section{Path: "/zones", Title: "Zones", Icon: icon.Globe, Description: "ZonesDescription"}
 }
 
 func Sections() []Section {
@@ -31,15 +35,12 @@ func Sections() []Section {
 		{Path: "/", Title: "Overview", Icon: icon.LayoutDashboard},
 		{
 			Path: "/configuration", Title: "Configuration", Icon: icon.Settings2,
-			Description: "ConfigurationDescription", Empty: "ConfigurationUnavailable",
+			Description: "ConfigurationDescription",
 		},
-		{
-			Path: "/zones", Title: "Zones", Icon: icon.Globe,
-			Description: "ZonesDescription", Empty: "ZonesUnavailable",
-		},
+		ZonesSection(),
 		{
 			Path: "/operations", Title: "Operations", Icon: icon.Activity,
-			Description: "OperationsDescription", Empty: "OperationsUnavailable",
+			Description: "OperationsDescription",
 		},
 		AdministrationSection(),
 		{Path: JournalPath, Title: "Journal", Icon: icon.History},
@@ -53,6 +54,7 @@ type ApplicationPage struct {
 	Sections         []Section
 	Theme            string
 	SidebarCollapsed bool
+	Navigate         bool
 	Message          string
 	MessageIsError   bool
 	CSRF             string

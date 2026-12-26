@@ -8,6 +8,7 @@ type Document struct {
 	Canonical   string
 	Language    string
 	Theme       string
+	Navigate    bool
 }
 
 templ Base(doc Document) {
@@ -34,6 +35,9 @@ templ Base(doc Document) {
 		<body>
 			{ children... }
 			<script type="module" nonce={ templ.GetNonce(ctx) } src="/assets/js/datastar.js"></script>
+			if doc.Navigate {
+				<script type="module" nonce={ templ.GetNonce(ctx) } src="/assets/js/extensions/navigate.js"></script>
+			}
 			@components.Scripts()
 		</body>
 	</html>
