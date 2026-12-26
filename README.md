@@ -342,7 +342,7 @@ The test checks the included configuration and both Primary masterfiles with `na
 
 Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The test verifies SOA and record answers through the appropriate view and checks the zone table and download as a reader with an individual zone grant.
 
-An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` so BIND can finish activation or recovery.
+An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 
