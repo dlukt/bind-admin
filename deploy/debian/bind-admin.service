@@ -1,0 +1,23 @@
+[Unit]
+Description=BIND Admin web service
+After=network.target
+
+[Service]
+Type=exec
+User=bind-admin
+Group=bind-admin
+EnvironmentFile=/etc/bind-admin/bind-admin.env
+ExecStart=/usr/local/bin/bind-admin
+StateDirectory=bind-admin
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=-/var/lib/bind/bind-admin
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

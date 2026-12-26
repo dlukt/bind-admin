@@ -1,0 +1,7 @@
+# Site rules for the /srv/bind-admin paths in the Debian installation guide.
+  /srv/bind-admin/conf/ r,
+  /srv/bind-admin/conf/** r,
+  /srv/bind-admin/cache/ rw,
+  /srv/bind-admin/cache/** lrw,
+  /srv/bind-admin/zones/ r,
+  /srv/bind-admin/zones/** r,
