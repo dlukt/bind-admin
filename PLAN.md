@@ -6,7 +6,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 
 ## Aufgabenstatus
 
-**33 von 34 Aufgaben erledigt.**
+**34 von 34 Aufgaben erledigt.**
 
 - [x] [T1.1 · Isolierte BIND-Testumgebung](#t11--isolierte-bind-testumgebung)
 - [x] [T1.2 · BIND-Anbindung und Pfadgrenzen](#t12--bind-anbindung-und-pfadgrenzen)
@@ -41,7 +41,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 - [x] [T5.2 · App-Schema und dauerhafter Verlauf](#t52--app-schema-und-dauerhafter-verlauf)
 - [x] [T5.3 · Durchsuchbarer Änderungsverlauf](#t53--durchsuchbarer-änderungsverlauf)
 - [x] [T5.4 · Debian-Installation und Betreiberanleitung](#t54--debian-installation-und-betreiberanleitung)
-- [ ] [T5.5 · Freigabematrix und vollständige Abnahme](#t55--freigabematrix-und-vollständige-abnahme)
+- [x] [T5.5 · Freigabematrix und vollständige Abnahme](#t55--freigabematrix-und-vollständige-abnahme)
 
 ## M1 · Einlesen und Betriebssicht
 
