@@ -31,6 +31,10 @@ func (h *handler) zoneSourceEditor(w http.ResponseWriter, r *http.Request) {
 	if inventory == nil {
 		return
 	}
+	if zone.InView != nil {
+		h.sharedZoneEditor(w, r, inventory, zone)
+		return
+	}
 	file := query.Get("source")
 	if !validBindQuery(file, 4096) {
 		h.requestError(w, r, http.StatusBadRequest, "BindFiltersInvalid")

@@ -85,18 +85,13 @@ type ZoneStatus struct {
 // ZoneStatus asks RNDC for the zone in the exact class and view. Callers must
 // independently authorize both the requested declaration and any in-view source.
 func (b *Instance) ZoneStatus(ctx context.Context, zone Zone) (ZoneStatus, error) {
-	id := zone.ID
-	args, err := rndcZoneArguments(id)
+	args, err := rndcZoneArgumentsForType(zone.ID, zone.Type)
 	if err != nil {
 		return ZoneStatus{}, err
 	}
 	switch zone.Type {
-	case namedzone.ZoneRedirect:
-		if id.Name != "." {
-			return ZoneStatus{}, ErrZoneStatusTarget
-		}
-		args[0] = "-redirect"
-	case namedzone.ZonePrimary, namedzone.ZoneSecondary, namedzone.ZoneMirror, namedzone.ZoneStub:
+	case namedzone.ZonePrimary, namedzone.ZoneSecondary, namedzone.ZoneMirror, namedzone.ZoneStub,
+		namedzone.ZoneRedirect, namedzone.ZoneStaticStub:
 	default:
 		return ZoneStatus{}, ErrZoneStatusTarget
 	}
@@ -113,6 +108,20 @@ func (b *Instance) ZoneStatus(ctx context.Context, zone Zone) (ZoneStatus, error
 		}
 	}
 	return readZoneStatus(output.stdout, zone)
+}
+
+func rndcZoneArgumentsForType(id ZoneID, kind namedzone.ZoneType) ([]string, error) {
+	args, err := rndcZoneArguments(id)
+	if err != nil {
+		return nil, err
+	}
+	if kind == namedzone.ZoneRedirect {
+		if id.Name != "." {
+			return nil, ErrZoneStatusTarget
+		}
+		args[0] = "-redirect"
+	}
+	return args, nil
 }
 
 func rndcZoneArguments(id ZoneID) ([]string, error) {

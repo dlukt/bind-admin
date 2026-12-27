@@ -94,9 +94,13 @@ func (zone Zone) SecondaryPrimaryInputs() ([]string, bool) {
 	if err != nil || option == nil {
 		return nil, false
 	}
-	stmt := option.statement
-	if !plainBlock(stmt) || stmt.arguments() != "" || !stmt.hasFileRange() ||
-		len(stmt.argumentFiles) != 0 || len(stmt.body) == 0 {
+	values, ok := simpleZoneListInputs(option.statement)
+	primaries, err := parseSecondaryPrimaries(values)
+	return values, ok && err == nil && len(primaries) > 0
+}
+
+func simpleZoneListInputs(stmt configStatement) ([]string, bool) {
+	if !plainBlock(stmt) || stmt.arguments() != "" || !stmt.hasFileRange() || len(stmt.argumentFiles) != 0 {
 		return nil, false
 	}
 	values := make([]string, 0, len(stmt.body))
@@ -120,8 +124,7 @@ func (zone Zone) SecondaryPrimaryInputs() ([]string, bool) {
 		}
 		values = append(values, value)
 	}
-	primaries, err := parseSecondaryPrimaries(values)
-	return values, err == nil && len(primaries) > 0
+	return values, true
 }
 
 func (d *draftBuilder) planSecondary(ctx context.Context, plan *draftZonePlan) error {
@@ -132,7 +135,7 @@ func (d *draftBuilder) planSecondary(ctx context.Context, plan *draftZonePlan) e
 	if plan.Declaration == DraftCreateSecondary {
 		file, offset, indent, err := d.instance.zoneAdditionSite(d.inventory, ZoneDeclarationTarget{
 			ID: plan.Zone, ConfigPath: plan.ConfigPath,
-		})
+		}, namedzone.ZoneSecondary)
 		if err != nil {
 			return err
 		}
@@ -170,7 +173,7 @@ func (d *draftBuilder) editSecondary(ctx context.Context, plan *draftZonePlan, z
 		}
 		if !slices.Equal(before, primaries) {
 			stmt := zone.EffectiveOptions["primaries"][0].statement
-			if err := d.replaceSecondaryPrimaries(stmt, before, primaries); err != nil {
+			if err := d.replaceZoneList(stmt, primaryTokens(before), primaryTokens(primaries)); err != nil {
 				return err
 			}
 			plan.hasChange = true
@@ -224,7 +227,15 @@ func (d *draftBuilder) editSecondary(ctx context.Context, plan *draftZonePlan, z
 	return nil
 }
 
-func (d *draftBuilder) replaceSecondaryPrimaries(stmt configStatement, before, after []secondaryPrimary) error {
+func primaryTokens(primaries []secondaryPrimary) []string {
+	tokens := make([]string, 0, len(primaries))
+	for _, primary := range primaries {
+		tokens = append(tokens, primary.config())
+	}
+	return tokens
+}
+
+func (d *draftBuilder) replaceZoneList(stmt configStatement, before, after []string) error {
 	file, _, err := d.instance.zoneEditSource(d.inventory, stmt.start.file.path)
 	if err != nil {
 		return err
@@ -238,7 +249,7 @@ func (d *draftBuilder) replaceSecondaryPrimaries(stmt configStatement, before, a
 		}
 		replacement := ""
 		if i < len(after) {
-			replacement = after[i].config()
+			replacement = after[i]
 		} else {
 			replace(child.end.offset-1, child.end.offset, "")
 		}
@@ -248,7 +259,7 @@ func (d *draftBuilder) replaceSecondaryPrimaries(stmt configStatement, before, a
 		for text := child.head; skipTrivia(text) != ""; {
 			token, rest, err := nextConfigToken(text)
 			if err != nil || !token.isWord() {
-				return ErrSecondaryPrimaries
+				return ErrZoneEditTarget
 			}
 			start := offset + token.offset
 			replace(start, start+len(token.raw), replacement)
@@ -265,8 +276,8 @@ func (d *draftBuilder) replaceSecondaryPrimaries(stmt configStatement, before, a
 		if offset > 0 && source[offset-1] != '\n' {
 			added.WriteString(newline)
 		}
-		for _, primary := range after[len(before):] {
-			added.WriteString(indent + primary.config() + ";" + newline)
+		for _, entry := range after[len(before):] {
+			added.WriteString(indent + entry + ";" + newline)
 		}
 		replace(offset, offset, added.String())
 	}

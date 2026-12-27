@@ -1,4 +1,4 @@
-.PHONY: init dev dev-watch build test test-e2e test-bind test-bind-browser test-bind-secondary test-systemd generate generate-sql fmt tidy css component
+.PHONY: init dev dev-watch build test test-e2e test-bind test-bind-browser test-bind-secondary test-bind-classic test-systemd generate generate-sql fmt tidy css component
 
 .DEFAULT_GOAL := test
 
@@ -86,6 +86,21 @@ test-bind-secondary: generate
 		--mount "type=bind,source=$$scratch/browser.test,target=/opt/bind-test/browser.test,readonly" \
 		--env BIND_SECONDARY_TEST=1 "bind-admin-bind-secondary-test:$(BIND_TEST_VARIANT)" \
 		/opt/bind-test/browser.test -test.run '^TestSecondaryZoneTransfersBrowser$$' -test.v
+
+# Verify configuration and eligible actions for the classic zone types.
+test-bind-classic: generate
+	@case "$(BIND_TEST_VARIANT)" in \
+		trixie|isc) ;; \
+		*) echo 'Set BIND_TEST_VARIANT to trixie or isc.' >&2; exit 2 ;; \
+	esac
+	docker build --build-arg "BIND_VARIANT=$(BIND_TEST_VARIANT)-browser" -t "bind-admin-bind-classic-test:$(BIND_TEST_VARIANT)" tests/bind
+	@set -e; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
+		GOOS=linux CGO_ENABLED=0 go test -c -tags bindbrowser -o "$$scratch/browser.test" ./internal/http; \
+		docker run --rm --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
+			--cap-drop ALL --security-opt no-new-privileges \
+			--mount "type=bind,source=$$scratch/browser.test,target=/opt/bind-test/browser.test,readonly" \
+			--env BIND_CLASSIC_TEST=1 "bind-admin-bind-classic-test:$(BIND_TEST_VARIANT)" \
+			/opt/bind-test/browser.test -test.run '^TestClassicZonesBrowser$$' -test.v
 
 # Exercise the operations routes against a disposable systemd system manager.
 test-systemd:

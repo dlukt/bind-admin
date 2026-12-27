@@ -87,7 +87,7 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 				<ul>
 					for _, zone := range preview.Zones {
 						<li>
-							<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
+							@draftZoneIdentity(zone)
 							if zone.Declaration != "" {
 								<span class="bind-note">{ locale.Text("BindDraftDeclaration." + string(zone.Declaration)) }</span>
 							}
@@ -166,6 +166,15 @@ templ bindChecks(locale localize.Locale, checks []bind.DraftCheck) {
 	</ul>
 }
 
+templ draftZoneIdentity(zone bind.DraftZone) {
+	<code>
+		{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }
+		if zone.Kind != "" {
+			· { string(zone.Kind) }
+		}
+	</code>
+}
+
 templ draftConfirmation(locale localize.Locale, data DraftPageData) {
 	<p class="bind-note" hidden data-attr:hidden="!$_zoneDraftChanged" role="status">{ locale.Text("BindDraftPreviewChanged") }</p>
 	<section class="bind-panel bind-stack" aria-labelledby="draft-confirm-title" data-attr:hidden="$_zoneDraftChanged">
@@ -175,7 +184,14 @@ templ draftConfirmation(locale localize.Locale, data DraftPageData) {
 				<li><code>{ data.Preview.ConfigPath }</code> · { locale.Text("BindConfigurationDraftEffect") }</li>
 			}
 			for _, zone := range data.Preview.Zones {
-				<li><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { draftEffect(locale, zone.Declaration) }</li>
+				<li>
+					@draftZoneIdentity(zone) ·
+					if zone.Kind == bind.ZoneInView {
+						{ locale.Text("BindClassicSharedEffect") }
+					} else {
+						{ draftEffect(locale, zone.Declaration) }
+					}
+				</li>
 			}
 		</ul>
 		<form action={ data.activatePath() } method="post" data-zone-draft-request="activate" data-indicator="_zoneActivateBusy" data-on:submit__prevent={ activateDraftSubmit }>
@@ -243,12 +259,12 @@ templ draftObservations(locale localize.Locale, label string, observations []bin
 				<tbody>
 					for _, seen := range observations {
 						<tr>
-							<th scope="row"><code>{ seen.Zone.Name } · { seen.Zone.View } · { seen.Zone.Class }</code></th>
+							<th scope="row">@draftZoneIdentity(bind.DraftZone{ID: seen.Zone, Kind: seen.Kind})</th>
 							<td>{ locale.Text("BindDraftControl." + seen.ControlState) }</td>
 							<td>{ draftSerial(seen.LoadedSerial) }</td>
 							<td>{ draftSerial(seen.DNSSerial) }</td>
 							<td>
-								if seen.Secondary {
+								if seen.Secondary || seen.Kind != "" {
 									—
 								} else {
 									{ boolLabel(locale, seen.DNSVerified) }
@@ -306,7 +322,7 @@ templ draftRecovery(locale localize.Locale, recovery *bind.DraftRecovery) {
 					<ul>
 						for _, zone := range recovery.Zones {
 							<li>
-								<code>{ zone.Zone.Name } · { zone.Zone.View } · { zone.Zone.Class }</code> ·
+								@draftZoneIdentity(bind.DraftZone{ID: zone.Zone, Kind: zone.Kind}) ·
 								if zone.OriginallyAbsent {
 									{ locale.Text("BindDraftControl.absent") }
 								} else if zone.RestoreSerial != nil {

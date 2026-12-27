@@ -32,6 +32,7 @@ const (
 	NotifyZone                 Action = "zones.notify"
 	RefreshZone                Action = "zones.refresh"
 	RetransferZone             Action = "zones.retransfer"
+	ReloadRedirect             Action = "zones.redirect.reload"
 	CheckTransport             Action = "http.transport"
 	StartService               Action = "service.start"
 	StopService                Action = "service.stop"
@@ -49,7 +50,7 @@ func Actions() []Action {
 	return []Action{
 		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
 		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, PreviewDraft, ActivateDraft, ExportZone, CheckTransport,
-		NotifyZone, RefreshZone, RetransferZone,
+		NotifyZone, RefreshZone, RetransferZone, ReloadRedirect,
 		PreviewConfigurationDraft, ActivateConfigurationDraft, StartService, StopService, RestartService,
 		CheckConfiguration, Reconfigure, ReloadPrimary, FlushCache, FlushCacheName, FlushCacheTree, QueryDNS,
 	}

@@ -216,6 +216,7 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{bind.ErrSecondaryPrimaries, "BindSecondaryPrimariesInvalid"},
 		{bind.ErrSecondaryFileMissing, "BindSecondaryNoFile"},
 		{errSecondaryCopyMissing, "BindSecondaryCopyMissing"},
+		{bind.ErrClassicZoneOption, "BindClassicInvalidSetting"},
 		{bind.ErrSecondaryFile, "BindSecondaryFileInvalid"},
 		{bind.ErrZoneEditTarget, "BindDraftConfigTarget"},
 		{bind.ErrZoneReferenced, "BindDraftZoneReferenced"},
