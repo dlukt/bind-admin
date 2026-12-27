@@ -1,0 +1,262 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ ConfigurationSettings(page layouts.ApplicationPage, data ConfigurationSettingsData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			<a class="bind-link" href={ layouts.ConfigurationPath }>{ page.Locale.Text("BindConfigurationSourceList") }</a>
+		</div>
+		<div class="bind-stack">
+			if data.Settings != nil {
+				@settingsScopePicker(page.Locale, data)
+				if !data.Settings.Supported {
+					@bindIssue(page.Locale, BindProblem{Message: "BindConfigurationSettingsVersion"})
+				}
+			}
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else if data.Settings != nil {
+				{{ scope := data.Settings.Scopes[data.Scope] }}
+				if data.Row == nil {
+					@settingsTable(page.Locale, scope, data.Scope)
+				} else {
+					@configurationSetting(page, data, scope, *data.Row)
+				}
+			}
+		</div>
+	}
+}
+
+templ settingsScopePicker(locale localize.Locale, data ConfigurationSettingsData) {
+	<form class="bind-panel bind-stack" action={ layouts.ConfigurationSettingsPath } method="get">
+		<div class="bind-fields">
+			<div class="bind-field">
+				<label for="configuration-scope">{ locale.Text("BindSettingScope") }</label>
+				<select id="configuration-scope" name="scope">
+					for i, scope := range data.Settings.Scopes {
+						<option value={ strconv.Itoa(i) } selected?={ data.Scope == i }>{ configScopeLabel(locale, scope) }</option>
+					}
+				</select>
+			</div>
+			if data.Settings.Version != "" {
+				<dl class="bind-facts">
+					<div>
+						<dt>{ locale.Text("BindSettingInstalledVersion") }</dt>
+						<dd><code>{ data.Settings.Version }</code></dd>
+					</div>
+				</dl>
+			}
+		</div>
+		<div class="bind-actions">
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+				{ locale.Text("BindSettingOpenScope") }
+			}
+		</div>
+	</form>
+}
+
+templ settingsTable(locale localize.Locale, scope bind.ConfigSettingScope, scopeIndex int) {
+	<section aria-labelledby="configuration-scope-title">
+		<h2 class="bind-table-heading" id="configuration-scope-title">{ configScopeLabel(locale, scope) }</h2>
+		<p class="bind-note"><code>{ sourceLocation(scope.Source) }</code></p>
+		<div class="bind-table-region" tabindex="0" role="region" aria-labelledby="configuration-scope-title">
+			<table class="bind-table">
+				<thead>
+					<tr>
+						<th scope="col">{ locale.Text("BindDirective") }</th>
+						<th scope="col">{ locale.Text("BindValue") }</th>
+						<th scope="col">{ locale.Text("BindDeclaration") }</th>
+						<th scope="col">{ locale.Text("BindSettingAction") }</th>
+					</tr>
+				</thead>
+				for _, group := range configSettingGroups(scope) {
+					<tbody>
+						<tr><th scope="rowgroup" colspan="4">{ locale.Text("BindSettingGroup." + group.Name) }</th></tr>
+						for _, index := range group.Rows {
+							{{ row := scope.Settings[index] }}
+							<tr>
+								<th scope="row"><code>{ row.Name }</code></th>
+								<td>
+									if row.Configured && row.Value.Value != "" {
+										<code>{ row.Value.Value }</code>
+									} else if row.Configured {
+										{ locale.Text("BindSettingConfigured") }
+									} else if row.Inherited.File != "" {
+										{ locale.Text("BindSettingInherited") }
+									} else if row.Format != bind.ConfigListenerSetting {
+										{ locale.Text("BindSettingUnset") }
+									}
+								</td>
+								<td>
+									if row.Configured {
+										<code>{ sourceLocation(row.Source) }</code>
+									} else if row.Inherited.File != "" {
+										<code>{ sourceLocation(row.Inherited) }</code>
+									}
+								</td>
+								<td>
+									{{ action := "BindSettingOpen" }}
+									if row.Editable && !row.Configured {
+										{{ action = "BindSettingAdd" }}
+									}
+									<a class="bind-link" href={ templ.SafeURL(layouts.ConfigurationSettingsURL(scopeIndex, index)) } data-setting={ row.Name } aria-label={ locale.Text(action) + " " + row.Name + " " + sourceLocation(row.Source) }>{ locale.Text(action) }</a>
+								</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</table>
+		</div>
+	</section>
+}
+
+templ configurationSetting(page layouts.ApplicationPage, data ConfigurationSettingsData, scope bind.ConfigSettingScope, row bind.ConfigSetting) {
+	<section class="bind-stack" aria-labelledby="configuration-setting-title">
+		<div class="bind-panel-heading">
+			<h2 id="configuration-setting-title"><code>{ row.Name }</code> · { configScopeLabel(page.Locale, scope) }</h2>
+			if scope.Kind == bind.ConfigOptionsScope || scope.Kind == bind.ConfigViewScope {
+				<a class="bind-link" href={ templ.SafeURL(layouts.ConfigurationSettingsURL(data.Scope, -1)) }>{ page.Locale.Text("BindSettingBack") }</a>
+			}
+		</div>
+		<dl class="bind-facts">
+			<div>
+				<dt>
+					if row.Configured {
+						{ page.Locale.Text("BindDeclaration") }
+					} else {
+						{ page.Locale.Text("BindSettingInsertion") }
+					}
+				</dt>
+				<dd><code>{ sourceLocation(row.Source) }</code></dd>
+			</div>
+			if row.Inherited.File != "" {
+				<div>
+					<dt>{ page.Locale.Text("BindSettingInherited") }</dt>
+					<dd><code>{ sourceLocation(row.Inherited) }</code></dd>
+				</div>
+			}
+		</dl>
+		if !row.Editable {
+			@bindIssue(page.Locale, BindProblem{Message: "BindConfigurationSettingTarget"})
+		} else {
+			@configurationSettingForm(page, data, row)
+		}
+		if data.SourceURL != "" {
+			<a class="bind-link" href={ templ.SafeURL(data.SourceURL) }>{ page.Locale.Text("BindConfigurationSourceEdit") }</a>
+		}
+	</section>
+}
+
+templ configurationSettingForm(page layouts.ApplicationPage, data ConfigurationSettingsData, row bind.ConfigSetting) {
+	<form class="bind-panel bind-stack" action={ layouts.ConfigurationSettingsPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ configurationSettingsSubmit } data-on:input="$_zoneDraftChanged = true">
+		<input type="hidden" name="csrf" value={ page.CSRF }/>
+		<input type="hidden" name="scope" value={ strconv.Itoa(data.Scope) }/>
+		<input type="hidden" name="setting" value={ strconv.Itoa(data.Index) }/>
+		<input type="hidden" name="revision" value={ data.Revision }/>
+		switch row.Format {
+			case bind.ConfigChoiceSetting:
+				@settingSelect(page.Locale, "value", "BindValue", row.Value.Value, row.Choices, true)
+			case bind.ConfigPathSetting:
+				@settingTextInput(page.Locale, "value", "BindSettingDirectory", row.Value.Value, true)
+			case bind.ConfigPortSetting:
+				@settingPortInput(page.Locale, "value", row.Value.Value, true)
+			case bind.ConfigAddressSetting:
+				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingAddressesHelp", row.Value.Entries)
+			case bind.ConfigACLSetting:
+				if !row.Configured {
+					@settingTextInput(page.Locale, "name", "BindSettingACLName", "", true)
+				}
+				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingAddressesHelp", row.Value.Entries)
+			case bind.ConfigViewSetting:
+				<div class="bind-fields">
+					@settingTextInput(page.Locale, "name", "BindSettingViewName", "", true)
+					@settingSelect(page.Locale, "class", "BindClass", "IN", []string{"IN", "CH", "HS"}, true)
+				</div>
+				@settingEntries(page.Locale, "BindSettingMatchClients", "BindSettingAddressesHelp", "none;")
+				<p class="bind-note">{ page.Locale.Text("BindSettingViewOrder") }</p>
+			case bind.ConfigListenerSetting:
+				<div class="bind-fields">
+					@settingPortInput(page.Locale, "port", row.Value.Port, false)
+					@settingSelect(page.Locale, "proxy", "BindSettingProxy", row.Value.Proxy, []string{"plain", "encrypted"}, false)
+					@settingTextInput(page.Locale, "tls", "BindSettingTLS", row.Value.TLS, false)
+					if data.Settings.HTTP {
+						@settingTextInput(page.Locale, "http", "BindSettingHTTP", row.Value.HTTP, false)
+					}
+				</div>
+				if data.Settings.HTTP {
+					<p class="bind-note">{ page.Locale.Text("BindSettingListenerHTTPHelp") }</p>
+				} else {
+					<p class="bind-note">{ page.Locale.Text("BindSettingListenerTLSHelp") }</p>
+				}
+				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingAddressesHelp", row.Value.Entries)
+			case bind.ConfigForwarderSetting:
+				<div class="bind-fields">
+					@settingPortInput(page.Locale, "port", row.Value.Port, false)
+					@settingTextInput(page.Locale, "tls", "BindSettingTLS", row.Value.TLS, false)
+				</div>
+				@settingEntries(page.Locale, "BindSettingForwarders", "BindSettingForwardersHelp", row.Value.Entries)
+		}
+		if row.Configured {
+			<label class="bind-note"><input type="checkbox" name="remove" value="yes"/> { page.Locale.Text("BindSettingRemove") }</label>
+		}
+		@draftPreviewButton(page.Locale, "BindDraftPreview")
+	</form>
+	@draftFeedback(page.Locale)
+	<div id={ DraftPreviewID }></div>
+}
+
+templ settingSelect(locale localize.Locale, name, label, value string, choices []string, required bool) {
+	<div class="bind-field">
+		<label for={ "configuration-setting-" + name }>{ locale.Text(label) }</label>
+		<select id={ "configuration-setting-" + name } name={ name } required?={ required }>
+			<option value="" selected?={ value == "" } disabled?={ required }>
+				if required {
+					{ locale.Text("BindSettingChoose") }
+				} else {
+					{ locale.Text("BindSettingUnset") }
+				}
+			</option>
+			for _, choice := range choices {
+				<option value={ choice } selected?={ value == choice }>{ choice }</option>
+			}
+		</select>
+	</div>
+}
+
+templ settingTextInput(locale localize.Locale, name, label, value string, required bool) {
+	<div class="bind-field">
+		<label for={ "configuration-setting-" + name }>{ locale.Text(label) }</label>
+		@input.Input(input.Props{
+			ID: "configuration-setting-" + name, Name: name, Value: value, Required: required,
+			Attributes: templ.Attributes{"spellcheck": "false", "autocomplete": "off", "maxlength": strconv.Itoa(bind.ConfigSettingValueLimit)},
+		})
+	</div>
+}
+
+templ settingPortInput(locale localize.Locale, name, value string, required bool) {
+	<div class="bind-field">
+		<label for={ "configuration-setting-" + name }>{ locale.Text("BindSettingPort") }</label>
+		@input.Input(input.Props{
+			ID: "configuration-setting-" + name, Name: name, Value: value, Type: "number", Required: required,
+			Attributes: templ.Attributes{"min": "0", "max": "65535", "step": "1"},
+		})
+	</div>
+}
+
+templ settingEntries(locale localize.Locale, label, help, value string) {
+	<div class="bind-field">
+		<label for="configuration-setting-entries">{ locale.Text(label) }</label>
+		<p class="bind-note" id="configuration-setting-entries-help">{ locale.Text(help) }</p>
+		<textarea class="bind-config-source" id="configuration-setting-entries" name="entries" rows="6" spellcheck="false" autocapitalize="off" maxlength={ strconv.Itoa(bind.ConfigSettingEntryLimit) } aria-describedby="configuration-setting-entries-help">{ "\n" + value }</textarea>
+	</div>
+}

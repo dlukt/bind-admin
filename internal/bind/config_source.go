@@ -62,11 +62,14 @@ func (b *Instance) ReadConfigSource(ctx context.Context, name string) (*ConfigSo
 	if err != nil {
 		return nil, err
 	}
+	return b.readConfigSource(scan, name, scan.configSourceSecrets())
+}
+
+func (b *Instance) readConfigSource(scan *configScan, name string, secrets map[string][]configSourceMask) (*ConfigSource, error) {
 	file := scan.files[name]
 	if err := b.checkConfigSource(file); err != nil {
 		return nil, err
 	}
-	secrets := scan.configSourceSecrets()
 	projection := projectConfigSource(file.text, secrets[name])
 	text := normalizeSourceNewlines(projection.text)
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
@@ -94,25 +97,31 @@ func (b *Instance) ProposeConfigDraft(ctx context.Context, source *ConfigSource,
 	if source == nil || source.scan == nil || source.scan.instance != b {
 		return nil, ErrDraftChange
 	}
-	scan := source.scan
-	file := scan.files[source.Path]
-	if err := b.checkConfigSource(file); err != nil {
-		return nil, err
-	}
 	if len(text) > configSourceLimit {
 		return nil, ErrDraftLimit
 	}
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return nil, ErrConfigSourceText
 	}
+	restored, markers, err := source.projection.restore(text)
+	if err != nil {
+		return nil, err
+	}
+	return b.proposeConfigDraft(ctx, source, restored, markers)
+}
+
+// Both the text editor and exact edits to a parsed setting use the same
+// candidate graph, protection checks, diff and activation plan.
+func (b *Instance) proposeConfigDraft(ctx context.Context, source *ConfigSource, restored string, markers []configSourceMask) (*Draft, error) {
+	scan := source.scan
+	file := scan.files[source.Path]
+	if err := b.checkConfigSource(file); err != nil {
+		return nil, err
+	}
 	draft := &Draft{
 		unit:            b.cfg.Unit,
 		baseConfigPaths: configPaths(scan.main, scan.directory, scan.includes),
 		preview:         DraftPreview{ConfigPath: file.path},
-	}
-	restored, markers, err := source.projection.restore(text)
-	if err != nil {
-		return nil, err
 	}
 	if restored == file.text {
 		return draft, nil

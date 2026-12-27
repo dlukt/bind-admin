@@ -28,7 +28,10 @@ func (h *handler) renderConfiguration(w http.ResponseWriter, r *http.Request, pa
 		h.requestError(w, r, http.StatusBadRequest, "BindFiltersInvalid")
 		return
 	}
-	data := pages.ConfigurationData{Filter: pages.ConfigurationFilter{Query: term, Kind: kind}}
+	data := pages.ConfigurationData{
+		Filter:  pages.ConfigurationFilter{Query: term, Kind: kind},
+		CanEdit: h.grants.Allows(requestIdentity(r).user, editConfiguration),
+	}
 	inventory, problem := h.bindInventory(r)
 	data.Problem = problem
 	if inventory != nil {
@@ -53,7 +56,7 @@ func (h *handler) configurationResults(r *http.Request, inventory *bind.Inventor
 		data.MainConfig = inventory.MainConfig
 	}
 	if kind == "" || kind == "files" {
-		if h.grants.Allows(requestIdentity(r).user, editConfiguration) {
+		if data.CanEdit {
 			data.SourceURLs = make(map[string]string)
 		}
 		for _, name := range inventory.Files {

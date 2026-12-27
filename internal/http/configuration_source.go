@@ -26,6 +26,7 @@ var (
 )
 
 func (h *handler) registerConfigurationSource(mux *http.ServeMux) {
+	h.registerConfigurationSettings(mux)
 	mux.HandleFunc("GET "+layouts.ConfigurationSourcePath, h.authorize(endpoint{
 		rule: editConfiguration, action: journal.ViewPage,
 	}, h.showConfigurationSource))

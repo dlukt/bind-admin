@@ -227,6 +227,8 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	assertCSP()
 	checkConfigurationSourceBrowser(t, ctx, browser, session, server.URL, fixture)
 	assertCSP()
+	checkConfigurationSettingsBrowser(t, ctx, browser, session, server.URL)
+	assertCSP()
 	call("Page.navigate", map[string]any{"url": server.URL + "/zones"})
 	wait(`location.pathname === "/zones" && document.readyState === "complete"`)
 

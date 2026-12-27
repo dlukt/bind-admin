@@ -54,6 +54,7 @@ type ConfigurationView struct {
 }
 
 type ConfigurationData struct {
+	CanEdit    bool
 	Filter     ConfigurationFilter
 	Problem    BindProblem
 	MainConfig string

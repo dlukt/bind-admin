@@ -10,7 +10,12 @@ import (
 
 templ Configuration(page layouts.ApplicationPage, data ConfigurationData) {
 	@layouts.Application(page) {
-		<h1>{ page.Title() }</h1>
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			if data.CanEdit {
+				<a class="bind-link" href={ layouts.ConfigurationSettingsPath }>{ page.Locale.Text("BindConfigurationSettings") }</a>
+			}
+		</div>
 		<form class="bind-filters" action="/configuration" method="get" role="search" aria-label={ page.Locale.Text("BindConfigurationFilters") } data-dsx-navigate="navigationURL">
 			<div class="bind-fields">
 				@bindSearch(page.Locale, "configuration-query", "BindConfigurationSearch", data.Filter.Query)
