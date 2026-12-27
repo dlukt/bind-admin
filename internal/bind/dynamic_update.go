@@ -36,12 +36,16 @@ type DraftDNSUpdateResult struct {
 // DynamicRRsetEditable excludes the apex SOA and DNSSEC records that belong
 // to BIND's serial and signing workflows. DS at delegations remains editable.
 func DynamicRRsetEditable(typ uint16) bool {
+	return typ != dns.TypeSOA && validMasterType(typ) && !signingRecordType(typ)
+}
+
+func signingRecordType(typ uint16) bool {
 	switch typ {
-	case dns.TypeSOA, dns.TypeSIG, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeNSEC3, dns.TypeNSEC3PARAM,
+	case dns.TypeSIG, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeNSEC3, dns.TypeNSEC3PARAM,
 		dns.TypeKEY, dns.TypeDNSKEY, dns.TypeCDS, dns.TypeCDNSKEY:
-		return false
+		return true
 	default:
-		return validMasterType(typ)
+		return false
 	}
 }
 
@@ -50,11 +54,12 @@ func (b *Instance) proposeDynamicDraft(ctx context.Context, scan *configScan, in
 	if err != nil {
 		return nil, err
 	}
-	master, err := b.dynamicSnapshot(ctx, target)
+	snapshot, err := b.dynamicSnapshot(ctx, target)
 	if err != nil {
 		return nil, err
 	}
-	update, err := planDynamicUpdate(ctx, master, target.class, change.RRsets)
+	master := snapshot.source
+	update, err := planDynamicUpdate(ctx, target, master, change.RRsets)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +84,7 @@ func (b *Instance) proposeDynamicDraft(ctx context.Context, scan *configScan, in
 	return draft, nil
 }
 
-func planDynamicUpdate(ctx context.Context, master *MasterFile, class uint16, changes []RRsetChange) (*dynamicUpdate, error) {
+func planDynamicUpdate(ctx context.Context, target dynamicZone, master *MasterFile, changes []RRsetChange) (*dynamicUpdate, error) {
 	existing := dynamicRRsets(master)
 	update := &dynamicUpdate{id: master.id}
 	seen := make(map[RRsetKey]bool)
@@ -96,7 +101,7 @@ func planDynamicUpdate(ctx context.Context, master *MasterFile, class uint16, ch
 			return nil, ErrZoneMembership
 		}
 		key := RRsetKey{Owner: owner, Type: change.Type}
-		if !DynamicRRsetEditable(key.Type) {
+		if !target.zone.RecordWritableByUpdate(key.Type) {
 			return nil, ErrDynamicRecord
 		}
 		if seen[key] || change.Covers != 0 || change.TTL > maxMasterTTL {
@@ -115,7 +120,7 @@ func planDynamicUpdate(ctx context.Context, master *MasterFile, class uint16, ch
 			if inputBytes > dns.MaxMsgSize {
 				return nil, ErrDraftLimit
 			}
-			rr, err := parseReplacementRecord(master.id.Name, class, key, change.TTL, value)
+			rr, err := parseReplacementRecord(master.id.Name, target.class, key, change.TTL, value)
 			if err != nil {
 				return nil, err
 			}
@@ -202,9 +207,10 @@ func (u *dynamicUpdate) diff() DraftDiff {
 }
 
 type preparedDynamicUpdate struct {
-	target dynamicZone
-	msg    *dns.Msg
-	serial uint32
+	target       dynamicZone
+	msg          *dns.Msg
+	serial       uint32
+	servedSerial uint32
 }
 
 func (b *Instance) prepareDynamicUpdate(ctx context.Context, draft *Draft) (preparedDynamicUpdate, DraftValidation, error) {
@@ -241,11 +247,12 @@ func (b *Instance) prepareDynamicUpdate(ctx context.Context, draft *Draft) (prep
 	if err != nil {
 		return prepared, validation, err
 	}
-	master, err := b.dynamicSnapshot(ctx, target)
+	snapshot, err := b.dynamicSnapshot(ctx, target)
 	validation.Checks = append(validation.Checks, DraftCheck{Command: "DNS AXFR", Zone: update.id, Passed: err == nil})
 	if err != nil {
 		return prepared, validation, err
 	}
+	master := snapshot.source
 	if !update.matches(master, false) {
 		return prepared, validation, ErrDraftConflict
 	}
@@ -260,7 +267,7 @@ func (b *Instance) prepareDynamicUpdate(ctx context.Context, draft *Draft) (prep
 		return prepared, validation, ErrDraftLimit
 	}
 	validation.Checks = append(validation.Checks, DraftCheck{Command: "DNS UPDATE", Zone: update.id, Passed: true})
-	return preparedDynamicUpdate{target: target, msg: msg, serial: soa.Serial}, validation, nil
+	return preparedDynamicUpdate{target: target, msg: msg, serial: soa.Serial, servedSerial: *snapshot.served.SOASerial()}, validation, nil
 }
 
 func (u *dynamicUpdate) matches(master *MasterFile, applied bool) bool {
@@ -351,13 +358,29 @@ func (b *Instance) activateDynamicDraft(ctx context.Context, draft *Draft) (Draf
 
 	// A lost reply can follow a committed update. Keep the instance lock and
 	// observe the result even if the request context has since expired.
-	observed, err := b.dynamicSnapshot(context.WithoutCancel(ctx), target)
-	if err != nil || !draft.dnsUpdate.matches(observed, true) ||
-		!serialAfter(*observed.SOASerial(), prepared.serial) {
-		return result, ErrDynamicUnconfirmed
+	serial, err := b.verifyDynamicPublication(context.WithoutCancel(ctx), draft.dnsUpdate, prepared)
+	if err != nil {
+		return result, err
 	}
-	result.DNSUpdate = &DraftDNSUpdateResult{Zone: draft.dnsUpdate.id, Serial: observed.SOASerial()}
+	result.DNSUpdate = &DraftDNSUpdateResult{Zone: draft.dnsUpdate.id, Serial: serial}
 	return result, nil
+}
+
+func (b *Instance) verifyDynamicPublication(ctx context.Context, update *dynamicUpdate, prepared preparedDynamicUpdate) (*uint32, error) {
+	ctx, cancel := context.WithTimeout(ctx, dynamicSnapshotTimeout)
+	defer cancel()
+	for {
+		observed, err := b.dynamicSnapshot(ctx, prepared.target)
+		if err == nil && serialAfter(*observed.source.SOASerial(), prepared.serial) && update.matches(observed.source, true) {
+			published := observed.served.SOASerial()
+			if serialAfter(*published, prepared.servedSerial) && update.matches(observed.served, true) {
+				return published, nil
+			}
+		}
+		if !prepared.target.zone.InlineSigning || !waitActivationProbe(ctx) {
+			return nil, ErrDynamicUnconfirmed
+		}
+	}
 }
 
 func (z dynamicZone) updateReply(request, response *dns.Msg) bool {

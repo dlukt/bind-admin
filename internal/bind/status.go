@@ -81,6 +81,8 @@ type ZoneStatus struct {
 	Dynamic      *bool
 	KeyMode      string
 	NextKeyEvent time.Time
+
+	sourceFiles string
 }
 
 // ZoneStatus asks RNDC for the zone in the exact class and view. Callers must
@@ -179,6 +181,7 @@ func readZoneStatus(output string, zone Zone) (ZoneStatus, error) {
 		Dynamic:      statusBool(fields["dynamic"]),
 		KeyMode:      keyMode,
 		NextKeyEvent: statusTime(fields["next key event"]),
+		sourceFiles:  fields["files"],
 	}, nil
 }
 

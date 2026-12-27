@@ -63,19 +63,21 @@ func validateDNSUpdateKeys(keys []DNSUpdateKey) error {
 }
 
 // IsDynamicPrimary identifies independently configured primaries whose live
-// records can use DNS UPDATE. Inline-signing source selection is separate.
+// records can use DNS UPDATE. BIND forwards updates to its unsigned source.
 func (zone Zone) IsDynamicPrimary() bool {
 	return zone.Type == namedzone.ZonePrimary && zone.InView == nil &&
-		primaryHasUpdates(zone.EffectiveOptions) && !primaryHasSigning(zone.EffectiveOptions)
+		primaryHasUpdates(zone.EffectiveOptions) &&
+		(!primaryHasSigning(zone.EffectiveOptions) || zone.InlineSigning && loadsMaster(zone))
 }
 
 type dynamicZone struct {
-	zone   Zone
-	target DNSViewTarget
-	class  uint16
-	key    string
-	algo   string
-	secret string
+	zone      Zone
+	directory string
+	target    DNSViewTarget
+	class     uint16
+	key       string
+	algo      string
+	secret    string
 }
 
 func (b *Instance) dynamicZone(scan *configScan, inventory *Inventory, zone Zone) (dynamicZone, error) {
@@ -145,7 +147,7 @@ func (b *Instance) dynamicZone(scan *configScan, inventory *Inventory, zone Zone
 	}
 	switch algorithm {
 	case dns.HmacSHA1, dns.HmacSHA224, dns.HmacSHA256, dns.HmacSHA384, dns.HmacSHA512:
-		return dynamicZone{zone: zone, target: target, class: class, key: keyName, algo: algorithm, secret: secret}, nil
+		return dynamicZone{zone: zone, directory: inventory.WorkingDirectory, target: target, class: class, key: keyName, algo: algorithm, secret: secret}, nil
 	default:
 		return dynamicZone{}, ErrDynamicKey
 	}
@@ -186,8 +188,8 @@ func (z dynamicZone) secrets() map[string]string {
 	return map[string]string{z.key: z.secret}
 }
 
-// ReadDynamicPrimary returns a bounded snapshot of the live zone. AXFR
-// supplies the actual RRsets, including delegation data and wildcard owners.
+// ReadDynamicPrimary reads the update source and confirms the live view
+// with an authenticated AXFR.
 func (b *Instance) ReadDynamicPrimary(ctx context.Context, id ZoneID) (*MasterFile, error) {
 	scan, err := b.scanConfig(ctx)
 	if err != nil {
@@ -205,22 +207,41 @@ func (b *Instance) ReadDynamicPrimary(ctx context.Context, id ZoneID) (*MasterFi
 	if err != nil {
 		return nil, err
 	}
-	return b.dynamicSnapshot(ctx, target)
+	snapshot, err := b.dynamicSnapshot(ctx, target)
+	return snapshot.source, err
 }
 
-func (b *Instance) dynamicSnapshot(ctx context.Context, target dynamicZone) (*MasterFile, error) {
+type dynamicZoneSnapshot struct {
+	source, served *MasterFile
+}
+
+func (b *Instance) dynamicSnapshot(ctx context.Context, target dynamicZone) (dynamicZoneSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, dynamicSnapshotTimeout)
 	defer cancel()
-	master, err := target.transfer(ctx)
+	served, err := target.transfer(ctx)
 	if err != nil {
-		return nil, err
+		return dynamicZoneSnapshot{}, err
+	}
+	source := served
+	if target.zone.InlineSigning {
+		source, err = b.readInlineUpdateSource(ctx, target.zone, target.directory)
+		if err != nil {
+			return dynamicZoneSnapshot{}, errors.Join(ErrInlineSigningSource, err)
+		}
 	}
 	status, err := b.ZoneStatus(ctx, target.zone)
 	if err != nil || status.Dynamic == nil || !*status.Dynamic ||
-		status.InlineSigned != nil && *status.InlineSigned || status.Serial != *master.SOASerial() {
-		return nil, ErrDynamicView
+		source.SOASerial() == nil || status.Serial != *source.SOASerial() {
+		return dynamicZoneSnapshot{}, ErrDynamicView
 	}
-	return master, nil
+	if target.zone.InlineSigning {
+		if target.zone.verifyInlineSource(status) != nil || *status.SignedSerial != *served.SOASerial() {
+			return dynamicZoneSnapshot{}, ErrDynamicView
+		}
+	} else if status.InlineSigned != nil && *status.InlineSigned {
+		return dynamicZoneSnapshot{}, ErrDynamicView
+	}
+	return dynamicZoneSnapshot{source: source, served: served}, nil
 }
 
 func (z dynamicZone) transfer(ctx context.Context) (*MasterFile, error) {

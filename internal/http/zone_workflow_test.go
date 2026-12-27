@@ -79,6 +79,42 @@ $INCLUDE browse-only-child.db
 	}
 }
 
+func TestInlineSigningSourceAndLiveStatus(t *testing.T) {
+	fixture := openBindTestFixture(t)
+	for name, content := range map[string]string{
+		"internal-zones.conf": "zone \"example.test\" { type primary; file \"internal.db\"; dnssec-policy default; };\n",
+		"internal.db":         draftFixtureApex + "www A 192.0.2.9\n",
+		"internal.db.signed":  draftFixtureApex + "www A 198.51.100.55\n",
+	} {
+		if err := os.WriteFile(filepath.Join(fixture.dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rndc := fixture.config.Tools.RNDC
+	output, err := os.ReadFile(rndc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newStatus := strings.Replace(string(output), "'serial: 1301' 'secure: no'",
+		"'files: internal.db' 'serial: 1301' 'signed serial: 1305' 'secure: yes' 'inline signing: yes' 'dynamic: no'", 1)
+	if err := os.WriteFile(rndc, []byte(newStatus), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := bindTestHandler(t, fixture)
+	id := bind.ZoneID{View: "internal", Class: "IN", Name: "example.test."}
+	detail := zoneDetailPath(id, "primary")
+	facts := []string{"Unsigned source", "internal.db", "Unsigned SOA serial", "1301", "Signed SOA serial", "1305",
+		"Inline signing", "DNSSEC signed", "192.0.2.9"}
+	hidden := []string{"internal.db.signed", "198.51.100.55", "Remove zone"}
+	assertBindResponse(t, bindTestGET(h, detail, adminToken, false), 200,
+		append(append([]string(nil), facts...), "Add or edit RRsets", "Edit masterfile source"), hidden)
+	assertBindResponse(t, bindTestGET(h, detail, readerToken, true), 200, facts,
+		append(append([]string(nil), hidden...), "Add or edit RRsets", "Edit masterfile source"))
+	source := zoneSourcePath(id, "", 0)
+	assertBindResponse(t, bindTestGET(h, source, adminToken, false), 200, []string{"192.0.2.9"}, hidden)
+	assertBindResponse(t, bindTestGET(h, source, readerToken, false), 403, nil, hidden)
+}
+
 var zoneDraftInput = regexp.MustCompile(`name="draft" value="([A-Za-z0-9]+)"`)
 
 func confirmedZoneDraft(t *testing.T, rec *httptest.ResponseRecorder) string {

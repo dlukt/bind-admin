@@ -160,7 +160,7 @@ func (h *handler) sharedZoneEditor(w http.ResponseWriter, r *http.Request, inven
 		return
 	}
 	data := h.zoneRow(r, source)
-	if source.IsStaticPrimary() || source.IsDynamicPrimary() && r.URL.Path == layouts.ZoneRecordsPath {
+	if source.HasStaticPrimarySource() || source.IsDynamicPrimary() && r.URL.Path == layouts.ZoneRecordsPath {
 		data.URL = zonePath(r.URL.Path, source.ID, string(source.Type))
 	}
 	section := layouts.ZonesSection()

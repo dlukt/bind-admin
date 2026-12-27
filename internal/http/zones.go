@@ -93,7 +93,7 @@ func (h *handler) zoneDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	section := layouts.ZonesSection()
 	data := h.zoneDetailsData(r, inventory, zone)
-	if zone.IsStaticPrimary() || zone.IsDynamicPrimary() || zone.Type == namedzone.ZoneSecondary {
+	if zone.HasStaticPrimarySource() || zone.IsDynamicPrimary() || zone.Type == namedzone.ZoneSecondary {
 		records := h.zoneRecordsData(r, inventory, zone, term, number)
 		data.Records = &records
 	}
@@ -141,8 +141,9 @@ func (h *handler) lookupZone(w http.ResponseWriter, r *http.Request, action jour
 }
 
 func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone) pages.ZoneDetailsData {
-	data := pages.ZoneDetailsData{Zone: h.zoneRow(r, zone)}
+	data := pages.ZoneDetailsData{Zone: h.zoneRow(r, zone), InlineSource: zone.InlineSigning}
 	if h.canEditZones(r) {
+		data.CanRemovePrimary = zone.IsStaticPrimary()
 		if zone.Type == namedzone.ZoneSecondary {
 			data.SecondaryEditURL = zonePath(layouts.SecondaryEditPath, zone.ID, string(zone.Type))
 		} else if len(bind.ClassicZoneDirectives(zone.Type)) != 0 {

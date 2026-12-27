@@ -41,6 +41,7 @@ type DraftZoneObservation struct {
 	Zone           ZoneID
 	ControlState   string
 	LoadedSerial   *uint32
+	SignedSerial   *uint32
 	DNSSerial      *uint32
 	DNSVerified    bool
 	Secondary      bool
@@ -79,6 +80,7 @@ func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZ
 		observation.ControlState = "loaded"
 		if kind != namedzone.ZoneStaticStub {
 			observation.LoadedSerial = new(status.Serial)
+			observation.SignedSerial = status.SignedSerial
 		}
 	case errors.Is(err, errZoneAbsent):
 		observation.ControlState = "absent"
@@ -185,7 +187,7 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
 		}
 		if !zone.Secondary && zone.Kind == "" && !zone.ResponsePolicy {
-			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
+			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After, observation.SignedSerial)
 			observation.DNSVerified = err == nil
 			if err != nil && failure == nil {
 				failure = &DraftActivationError{Operation: "dns", Zone: zone.ID, Err: err}
@@ -220,13 +222,14 @@ func verifyDraftControl(observation DraftZoneObservation, expected *activationZo
 		if observation.ControlState == "absent" {
 			return nil
 		}
-	} else if expected.SOA != nil && observation.LoadedSerial != nil && *observation.LoadedSerial == expected.SOA.Serial {
+	} else if expected.SOA != nil && observation.LoadedSerial != nil &&
+		*observation.LoadedSerial == expected.SOA.Serial && expected.InlineSigning == (observation.SignedSerial != nil) {
 		return nil
 	}
 	return ErrDraftLiveState
 }
 
-func (b *Instance) verifyDraftDNS(ctx context.Context, id ZoneID, expected *activationZoneImage) (*uint32, error) {
+func (b *Instance) verifyDraftDNS(ctx context.Context, id ZoneID, expected *activationZoneImage, signedSerial *uint32) (*uint32, error) {
 	target, err := b.dnsViewTarget(id)
 	if err != nil {
 		return nil, err
@@ -253,8 +256,20 @@ func (b *Instance) verifyDraftDNS(ctx context.Context, id ZoneID, expected *acti
 		}
 		return serial, ErrDraftDNSAnswer
 	}
-	if expected.SOA == nil || message.Rcode != dns.RcodeSuccess || serial == nil ||
-		!dns.IsDuplicate(expected.SOA, apices[0]) {
+	if expected.SOA == nil || message.Rcode != dns.RcodeSuccess || serial == nil {
+		return serial, ErrDraftDNSAnswer
+	}
+	soa := *expected.SOA
+	if expected.InlineSigning {
+		// RNDC observes both databases. The signed serial may have advanced
+		// again while the signer applied the unsigned candidate.
+		if signedSerial == nil || *serial != *signedSerial ||
+			*serial != soa.Serial && !serialAfter(*serial, soa.Serial) {
+			return serial, ErrDraftDNSAnswer
+		}
+		soa.Serial = *serial
+	}
+	if !dns.IsDuplicate(&soa, apices[0]) {
 		return serial, ErrDraftDNSAnswer
 	}
 	if witness := expected.Witness; witness != nil {

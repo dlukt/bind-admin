@@ -176,6 +176,18 @@ func (b *Instance) verifyDraftBases(ctx context.Context, draft *Draft) error {
 	if !slices.Equal(draft.baseConfigPaths, configPaths(scan.main, scan.directory, scan.includes)) {
 		return ErrDraftConflict
 	}
+	if len(draft.files) != 0 {
+		inventory, err := scan.inventory(ctx)
+		if err != nil {
+			return err
+		}
+		managed := b.signingPaths(inventory)
+		for _, edit := range draft.files {
+			if managed[edit.Base.Path] {
+				return errors.Join(ErrDraftConflict, ErrInlineSigningSource)
+			}
+		}
+	}
 	return b.verifyConfigServiceFiles(ctx, draft)
 }
 

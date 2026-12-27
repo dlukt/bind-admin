@@ -77,6 +77,7 @@ type Zone struct {
 	Source           Source
 	MasterFile       *ZoneFile
 	InView           *ZoneID
+	InlineSigning    bool // BIND configuration. ZoneStatus reports the live signing state.
 	EffectiveOptions OptionSet
 
 	close      configPosition
@@ -157,6 +158,7 @@ func (scan *configScan) inventory(ctx context.Context) (*Inventory, error) {
 
 func (i *Inventory) collect(ctx context.Context, statements []configStatement) error {
 	var views, topZones []configStatement
+	policies := inlineSigningPolicies(statements)
 	for _, stmt := range statements {
 		switch stmt.keyword {
 		case "options":
@@ -180,7 +182,7 @@ func (i *Inventory) collect(ctx context.Context, statements []configStatement) e
 			EffectiveOptions: i.GlobalOptions,
 		}
 		i.Views = []View{view}
-		return i.collectZones(ctx, view, topZones)
+		return i.collectZones(ctx, view, topZones, policies)
 	}
 	if len(topZones) > 0 {
 		return topZones[0].problem(syntaxError("zone requires a view when the configuration declares views"))
@@ -199,14 +201,14 @@ func (i *Inventory) collect(ctx context.Context, statements []configStatement) e
 		seen[key] = view.Source
 		view.EffectiveOptions = overlayOptions(i.GlobalOptions, declared)
 		i.Views = append(i.Views, view)
-		if err := i.collectZones(ctx, view, stmt.body); err != nil {
+		if err := i.collectZones(ctx, view, stmt.body, policies); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (i *Inventory) collectZones(ctx context.Context, view View, statements []configStatement) error {
+func (i *Inventory) collectZones(ctx context.Context, view View, statements []configStatement, policies map[string]bool) error {
 	for _, stmt := range statements {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -225,6 +227,7 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 			}
 		}
 
+		zone.InlineSigning = zone.configuredInlineSigning(policies)
 		if zone.InView != nil {
 			if err := i.setSharedOptions(&zone); err != nil {
 				return err

@@ -107,7 +107,7 @@ templ ZoneDetails(page layouts.ApplicationPage, data ZoneDetailsData) {
 			</form>
 		</div>
 		@ZoneDetailsResult(page.Locale, data)
-		if data.ClassicEditURL != "" || data.Records != nil && data.Records.CanEdit {
+		if data.ClassicEditURL != "" || data.CanRemovePrimary {
 			@zoneRemoveForm(page, data.Zone, data.ClassicEditURL != "")
 			@draftFeedback(page.Locale)
 			@DraftPreviewResult(page.Locale, DraftPageData{})
@@ -156,7 +156,11 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 			} else {
 				<dl class="bind-facts">
 					if data.Zone.Type != "static-stub" && data.InView.Type != "static-stub" {
-						@bindNumber(locale, "BindLoadedSerial", data.Status.Serial)
+						{{ label := "BindLoadedSerial" }}
+						if data.Status.SignedSerial != nil {
+							{{ label = "BindUnsignedSerial" }}
+						}
+						@bindNumber(locale, label, data.Status.Serial)
 					}
 					if data.Status.SignedSerial != nil {
 						@bindNumber(locale, "BindSignedSerial", *data.Status.SignedSerial)
@@ -196,7 +200,11 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 					}
 					if data.MasterFile != "" || data.MasterProblem != "" {
 						<div>
-							<dt>{ locale.Text("BindMasterFile") }</dt>
+							{{ label := "BindMasterFile" }}
+							if data.InlineSource {
+								{{ label = "BindUnsignedSource" }}
+							}
+							<dt>{ locale.Text(label) }</dt>
 							<dd>
 								if data.MasterProblem != "" {
 									{ locale.Text(data.MasterProblem) }
