@@ -46,6 +46,9 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 	if len(draft.files) == 0 {
 		return result, nil
 	}
+	if err := b.verifyConfigServiceFiles(ctx, draft); err != nil {
+		return result, err
+	}
 	inputs := newCandidateInputs(b, draft)
 	scan, err := b.scanConfigFrom(ctx, inputs.open)
 	if err != nil {

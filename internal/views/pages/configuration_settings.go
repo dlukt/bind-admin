@@ -23,7 +23,9 @@ func configScopeLabel(locale localize.Locale, scope bind.ConfigSettingScope) str
 	switch scope.Kind {
 	case bind.ConfigViewScope:
 		return label + " " + scope.Name + " (" + scope.Class + ")"
-	case bind.ConfigACLScope:
+	case bind.ConfigZoneScope:
+		return label + " " + scope.Name + " (" + scope.View + "/" + scope.Class + ")"
+	case bind.ConfigACLScope, bind.ConfigTLSScope:
 		return label + " " + scope.Name
 	default:
 		return label

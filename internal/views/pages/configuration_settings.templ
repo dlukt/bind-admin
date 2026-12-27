@@ -85,7 +85,12 @@ templ settingsTable(locale localize.Locale, scope bind.ConfigSettingScope, scope
 						for _, index := range group.Rows {
 							{{ row := scope.Settings[index] }}
 							<tr>
-								<th scope="row"><code>{ row.Name }</code></th>
+								<th scope="row">
+									<code>{ row.Name }</code>
+									if row.Label != "" {
+										<code>{ row.Label }</code>
+									}
+								</th>
 								<td>
 									if row.Configured && row.Value.Value != "" {
 										<code>{ row.Value.Value }</code>
@@ -109,7 +114,7 @@ templ settingsTable(locale localize.Locale, scope bind.ConfigSettingScope, scope
 									if row.Editable && !row.Configured {
 										{{ action = "BindSettingAdd" }}
 									}
-									<a class="bind-link" href={ templ.SafeURL(layouts.ConfigurationSettingsURL(scopeIndex, index)) } data-setting={ row.Name } aria-label={ locale.Text(action) + " " + row.Name + " " + sourceLocation(row.Source) }>{ locale.Text(action) }</a>
+									<a class="bind-link" href={ templ.SafeURL(layouts.ConfigurationSettingsURL(scopeIndex, index)) } data-setting={ row.Name } aria-label={ locale.Text(action) + " " + row.Name + " " + row.Label + " " + sourceLocation(row.Source) }>{ locale.Text(action) }</a>
 								</td>
 							</tr>
 						}
@@ -123,8 +128,14 @@ templ settingsTable(locale localize.Locale, scope bind.ConfigSettingScope, scope
 templ configurationSetting(page layouts.ApplicationPage, data ConfigurationSettingsData, scope bind.ConfigSettingScope, row bind.ConfigSetting) {
 	<section class="bind-stack" aria-labelledby="configuration-setting-title">
 		<div class="bind-panel-heading">
-			<h2 id="configuration-setting-title"><code>{ row.Name }</code> · { configScopeLabel(page.Locale, scope) }</h2>
-			if scope.Kind == bind.ConfigOptionsScope || scope.Kind == bind.ConfigViewScope {
+			<h2 id="configuration-setting-title">
+				<code>{ row.Name }</code>
+				if row.Label != "" {
+					<code>{ row.Label }</code>
+				}
+				· { configScopeLabel(page.Locale, scope) }
+			</h2>
+			if len(scope.Settings) > 1 {
 				<a class="bind-link" href={ templ.SafeURL(layouts.ConfigurationSettingsURL(data.Scope, -1)) }>{ page.Locale.Text("BindSettingBack") }</a>
 			}
 		</div>
@@ -146,7 +157,11 @@ templ configurationSetting(page layouts.ApplicationPage, data ConfigurationSetti
 				</div>
 			}
 		</dl>
-		if !row.Editable {
+		if !row.Editable && row.Format == bind.ConfigStatisticSetting && !data.Settings.Statistics {
+			@bindIssue(page.Locale, BindProblem{Message: "BindSettingStatisticsUnavailable"})
+		} else if !row.Editable && scope.Kind == bind.ConfigTLSScope && row.Format == "" {
+			<p class="bind-note">{ page.Locale.Text("BindSettingProtectedTLS") }</p>
+		} else if !row.Editable {
 			@bindIssue(page.Locale, BindProblem{Message: "BindConfigurationSettingTarget"})
 		} else {
 			@configurationSettingForm(page, data, row)
@@ -205,14 +220,67 @@ templ configurationSettingForm(page layouts.ApplicationPage, data ConfigurationS
 					@settingTextInput(page.Locale, "tls", "BindSettingTLS", row.Value.TLS, false)
 				</div>
 				@settingEntries(page.Locale, "BindSettingForwarders", "BindSettingForwardersHelp", row.Value.Entries)
+			case bind.ConfigTransferSetting:
+				<div class="bind-fields">
+					@settingPortInput(page.Locale, "port", row.Value.Port, false)
+					@settingSelect(page.Locale, "transport", "BindSettingTransport", row.Value.Transport, []string{"tcp", "tls"}, false)
+				</div>
+				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingPolicyAddressesHelp", row.Value.Entries)
+			case bind.ConfigUpdatePolicySetting:
+				@settingSelect(page.Locale, "value", "BindSettingPolicyMode", row.Value.Value, []string{"rules", "local"}, true)
+				@settingEntries(page.Locale, "BindSettingPolicyRules", "BindSettingPolicyRulesHelp", row.Value.Entries)
+			case bind.ConfigStatisticSetting:
+				{{ address, entries := row.Value.Value, row.Value.Entries }}
+				if !row.Configured {
+					{{ address, entries = "127.0.0.1", "127.0.0.1;" }}
+				}
+				<div class="bind-fields">
+					@settingTextInput(page.Locale, "value", "BindSettingStatisticsAddress", address, true)
+					@settingPortInput(page.Locale, "port", row.Value.Port, false)
+				</div>
+				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingStatisticsAddressesHelp", entries)
+			case bind.ConfigLogChannelSetting:
+				@configurationLogChannelFields(page.Locale, row)
+			case bind.ConfigLogCategorySetting:
+				if !row.Configured {
+					@settingTextInput(page.Locale, "name", "BindSettingCategory", "", true)
+				}
+				@settingEntries(page.Locale, "BindSettingLogChannels", "BindSettingLogChannelsHelp", row.Value.Entries)
+			case bind.ConfigReferenceSetting:
+				@settingTextInput(page.Locale, "value", "BindSettingReference", "", true)
+				if row.Name == "key" {
+					<p class="bind-note">{ page.Locale.Text("BindSettingKeyReferenceHelp") }</p>
+				} else {
+					<p class="bind-note">{ page.Locale.Text("BindSettingTLSReferenceHelp") }</p>
+				}
+			case bind.ConfigStringSetting:
+				@settingTextInput(page.Locale, "value", "BindValue", row.Value.Value, true)
+			case bind.ConfigListSetting:
+				@settingEntries(page.Locale, "BindSettingTLSProtocols", "BindSettingTLSProtocolsHelp", row.Value.Entries)
 		}
-		if row.Configured {
+		if row.Configured && row.Name != "algorithm" {
 			<label class="bind-note"><input type="checkbox" name="remove" value="yes"/> { page.Locale.Text("BindSettingRemove") }</label>
 		}
 		@draftPreviewButton(page.Locale, "BindDraftPreview")
 	</form>
 	@draftFeedback(page.Locale)
 	<div id={ DraftPreviewID }></div>
+}
+
+templ configurationLogChannelFields(locale localize.Locale, row bind.ConfigSetting) {
+	<div class="bind-fields">
+		if !row.Configured {
+			@settingTextInput(locale, "name", "BindSettingLogChannel", "", true)
+		}
+		@settingSelect(locale, "destination", "BindSettingLogDestination", row.Value.Log.Destination, []string{"file", "syslog", "stderr", "null"}, true)
+		@settingTextInput(locale, "log-severity", "BindSettingLogSeverity", row.Value.Log.Severity, false)
+		@settingTextInput(locale, "log-facility", "BindSettingLogFacility", row.Value.Log.Facility, false)
+	</div>
+	<div class="bind-fields">
+		@settingTextInput(locale, "log-file", "BindSettingLogFile", row.Value.Log.File, false)
+		@settingTextInput(locale, "log-rotation", "BindSettingLogRotation", row.Value.Log.Rotation, false)
+	</div>
+	<p class="bind-note">{ locale.Text("BindSettingLogFileHelp") }</p>
 }
 
 templ settingSelect(locale localize.Locale, name, label, value string, choices []string, required bool) {

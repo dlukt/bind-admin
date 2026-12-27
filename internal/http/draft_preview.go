@@ -197,6 +197,8 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{bind.ErrConfigSourceMasked, "BindConfigurationSourceMasked"},
 		{bind.ErrConfigSettingTarget, "BindConfigurationSettingTarget"},
 		{bind.ErrConfigSettingValue, "BindConfigurationSettingValue"},
+		{bind.ErrConfigSettingReference, "BindConfigurationSettingReference"},
+		{bind.ErrConfigSettingCredentials, "BindConfigurationSettingCredentials"},
 		{errMasterHost, "BindZoneMasterHostInvalid"},
 		{errMasterAddress, "BindZoneMasterAddressInvalid"},
 		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},

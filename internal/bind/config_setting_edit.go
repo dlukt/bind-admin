@@ -20,6 +20,17 @@ func (s *ConfigSettings) ProposeDraft(ctx context.Context, source *ConfigSource,
 	if !ok || !row.Editable || source == nil || source.scan != s.scan || source.Path != row.Source.File {
 		return nil, ErrConfigSettingTarget
 	}
+	if row.Name == "algorithm" && row.Configured && input.Remove {
+		return nil, ErrConfigSettingValue
+	}
+	var attached *configIncludeReference
+	if row.Format == ConfigReferenceSetting {
+		var err error
+		attached, err = s.scan.instance.settingIncludeReference(row.Name, input.Value)
+		if err != nil {
+			return nil, err
+		}
+	}
 	text, err := row.text(input, s.HTTP)
 	if err != nil {
 		return nil, err
@@ -30,6 +41,11 @@ func (s *ConfigSettings) ProposeDraft(ctx context.Context, source *ConfigSource,
 	switch {
 	case row.Configured && !input.Remove && input == row.Value:
 		// Keep the spelling of equivalent booleans and quoted operands.
+	case row.Configured && row.Format == ConfigLogChannelSetting && !input.Remove:
+		edits, err = row.logChannelChanges(before, input.Log)
+		if err != nil {
+			return nil, err
+		}
 	case row.Configured:
 		start := row.Source.Offset
 		if row.Format == ConfigACLSetting && !input.Remove {
@@ -49,7 +65,7 @@ func (s *ConfigSettings) ProposeDraft(ctx context.Context, source *ConfigSource,
 	if err != nil {
 		return nil, err
 	}
-	return s.scan.instance.proposeConfigDraft(ctx, source, after, masks)
+	return s.scan.instance.proposeConfigDraft(ctx, source, after, masks, attached)
 }
 
 func settingInsertion(before string, offset int, kind, setting string) configSettingChange {
@@ -58,8 +74,9 @@ func settingInsertion(before string, offset int, kind, setting string) configSet
 		newline = "\r\n"
 	}
 	if offset == len(before) {
-		if kind == ConfigOptionsScope {
-			setting = "options {\n\t" + setting + "\n};"
+		switch kind {
+		case ConfigOptionsScope, ConfigLoggingScope, ConfigStatisticsScope:
+			setting = kind + " {\n\t" + setting + "\n};"
 		}
 		setting = strings.ReplaceAll(setting, "\n", newline) + newline
 		if offset > 0 && before[offset-1] != '\n' {
