@@ -6,7 +6,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 
 ## Aufgabenstatus
 
-**31 von 34 Aufgaben erledigt.**
+**32 von 34 Aufgaben erledigt.**
 
 - [x] [T1.1 · Isolierte BIND-Testumgebung](#t11--isolierte-bind-testumgebung)
 - [x] [T1.2 · BIND-Anbindung und Pfadgrenzen](#t12--bind-anbindung-und-pfadgrenzen)
@@ -32,7 +32,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 - [x] [T3.6 · Catalog Zones und Response Policy Zones](#t36--catalog-zones-und-response-policy-zones)
 - [x] [T4.1 · Dynamische Primary-Zonen über DNS UPDATE](#t41--dynamische-primary-zonen-über-dns-update)
 - [x] [T4.2 · Inline-Signing und freigegebene Quellzonen](#t42--inline-signing-und-freigegebene-quellzonen)
-- [ ] [T4.3 · DNSSEC-Policies, Trust Anchors, Status und DS-Export](#t43--dnssec-policies-trust-anchors-status-und-ds-export)
+- [x] [T4.3 · DNSSEC-Policies, Trust Anchors, Status und DS-Export](#t43--dnssec-policies-trust-anchors-status-und-ds-export)
 - [ ] [T4.4 · Unterstützte DNSSEC-Schlüsseloperationen](#t44--unterstützte-dnssec-schlüsseloperationen)
 - [x] [T4.5 · Konfigurationsprüfung, Cache und DNS-Diagnose](#t45--konfigurationsprüfung-cache-und-dns-diagnose)
 - [x] [T4.6 · Protokolle und Statistiken](#t46--protokolle-und-statistiken)
