@@ -15,6 +15,7 @@ const (
 	NotifyZone     ZoneTransferAction = "notify"
 	RefreshZone    ZoneTransferAction = "refresh"
 	RetransferZone ZoneTransferAction = "retransfer"
+	ReloadZone     ZoneTransferAction = "reload"
 )
 
 var (
@@ -23,23 +24,31 @@ var (
 )
 
 // ZoneTransferActions uses the observed zonestatus result for the given zone.
-// An unloaded secondary can request its first transfer.
+// An unloaded transfer-backed zone can request its first transfer.
 func (b *Instance) ZoneTransferActions(ctx context.Context, zone Zone, statusErr error) ([]ZoneTransferAction, error) {
 	var actions []ZoneTransferAction
 	switch zone.Type {
-	case namedzone.ZonePrimary, namedzone.ZoneSecondary:
+	case namedzone.ZonePrimary, namedzone.ZoneSecondary, namedzone.ZoneMirror:
 		if zoneSendsNotify(zone) {
 			actions = append(actions, NotifyZone)
 		}
-		if zone.Type == namedzone.ZoneSecondary {
+		if zone.mayBeUnloaded() {
 			actions = append(actions, RefreshZone, RetransferZone)
+		}
+	case namedzone.ZoneStub:
+		actions = append(actions, RefreshZone, RetransferZone)
+	case namedzone.ZoneRedirect:
+		if zone.redirectTransfers() {
+			actions = append(actions, RetransferZone)
+		} else if zone.MasterFile != nil {
+			actions = append(actions, ReloadZone)
 		}
 	}
 	if len(actions) == 0 {
 		return nil, nil
 	}
 	if statusErr != nil {
-		if zone.Type != namedzone.ZoneSecondary || !errors.Is(statusErr, ErrZoneUnloaded) {
+		if (!zone.mayBeUnloaded() && !slices.Contains(actions, ReloadZone)) || !errors.Is(statusErr, ErrZoneUnloaded) {
 			return nil, statusErr
 		}
 		actions = slices.DeleteFunc(actions, func(a ZoneTransferAction) bool { return a == NotifyZone })
@@ -56,14 +65,18 @@ func zoneSendsNotify(zone Zone) bool {
 	if err != nil {
 		return false
 	}
-	if option == nil {
-		return true // BIND's default for primary and secondary zones.
+	value := "yes"
+	if option != nil {
+		value, err = option.statement.word()
+		if err != nil {
+			return false
+		}
 	}
-	value, err := option.statement.word()
-	if err != nil {
-		return false
+	value = strings.ToLower(value)
+	if zone.Type == namedzone.ZoneMirror && value != "no" && value != "false" && value != "0" {
+		value = "explicit"
 	}
-	switch strings.ToLower(value) {
+	switch value {
 	case "yes", "true", "1":
 		return true
 	case "primary-only", "master-only":
@@ -79,7 +92,7 @@ func zoneSendsNotify(zone Zone) bool {
 // ControlZoneTransfer queues one bounded RNDC operation. Acceptance means
 // BIND received the request, while the status log reports eventual results.
 func (b *Instance) ControlZoneTransfer(ctx context.Context, id ZoneID, kind namedzone.ZoneType, action ZoneTransferAction) (ZoneID, error) {
-	args, err := rndcZoneArguments(id)
+	args, err := rndcZoneArgumentsForType(id, kind)
 	if err != nil {
 		return ZoneID{}, err
 	}

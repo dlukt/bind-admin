@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dlukt/namedzone"
 	"github.com/miekg/dns"
 )
 
@@ -34,6 +35,7 @@ type DraftRecoveryFile struct {
 
 type DraftRecoveryZone struct {
 	Zone             ZoneID
+	Kind             namedzone.ZoneType
 	OriginalSerial   *uint32
 	CandidateSerial  *uint32
 	RestoreSerial    *uint32
@@ -183,7 +185,9 @@ func (b *Instance) restoreActivation(ctx context.Context, pending *os.Root, reco
 			}
 			return restoration, &DraftActivationError{Operation: "read-live-state", Zone: zone.ID, Err: err}
 		}
-		live[zone.ID] = observation
+		if zone.Kind == "" {
+			live[zone.ID] = observation
+		}
 	}
 	if len(result.Attempted) == 0 {
 		result.Attempted = observations
@@ -244,10 +248,10 @@ func (b *Instance) manualDraftRecovery(record *FileTransaction, restoration *dra
 		recovery.Reconfigure, recovery.Reload = plan.Reconfigure, plan.RestoreReload
 		for _, zone := range plan.Zones {
 			step := DraftRecoveryZone{
-				Zone: zone.ID, OriginallyAbsent: zone.Before == nil,
+				Zone: zone.ID, Kind: zone.Kind, OriginallyAbsent: zone.Before == nil,
 				OriginalSerial: activationSerial(zone.Before), CandidateSerial: activationSerial(zone.After),
 			}
-			if restoration != nil {
+			if restoration != nil && zone.Kind == "" {
 				step.RestoreSerial = restoration.serial(zone.ID)
 			}
 			recovery.Zones = append(recovery.Zones, step)
@@ -267,7 +271,7 @@ func (r *draftRestoration) zones(plan *draftActivationPlan) []draftActivationZon
 	zones := make([]draftActivationZone, 0, len(plan.Zones))
 	for _, zone := range plan.Zones {
 		zone.After = zone.Before
-		if serial := r.serial(zone.ID); serial != nil {
+		if serial := r.serial(zone.ID); serial != nil && zone.After != nil && zone.After.SOA != nil {
 			image := *zone.Before
 			image.SOA = dns.Copy(image.SOA).(*dns.SOA)
 			image.SOA.Serial = *serial

@@ -20,9 +20,18 @@ type draftAffectedZone struct {
 
 func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan, draft *Draft) error {
 	affected := make(map[ZoneID]*draftAffectedZone)
+	classicEdits := make(map[ZoneID]namedzone.ZoneType)
 	var additions, configured []Zone
 	for _, plan := range plans {
 		if !plan.hasChange {
+			continue
+		}
+		if plan.Declaration.IsClassic() {
+			if plan.Declaration == DraftEditClassic && zoneDeclarationGroup(plan.Classic.Type) == "" {
+				classicEdits[plan.Zone] = plan.Classic.Type
+			}
+			draft.preview.Zones = append(draft.preview.Zones,
+				DraftZone{ID: plan.Zone, Kind: plan.Classic.Type, Declaration: plan.Declaration})
 			continue
 		}
 		zone := &draftAffectedZone{
@@ -94,18 +103,26 @@ func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan,
 		if zone.InView == nil {
 			continue
 		}
+		if origin, ok := d.inventory.InViewSource(zone); ok && classicEdits[origin.ID] == origin.Type {
+			draft.preview.Zones = append(draft.preview.Zones, DraftZone{ID: zone.ID, Kind: ZoneInView})
+		}
 		if source := affected[*zone.InView]; source != nil && source.reload {
 			affected[zone.ID] = &draftAffectedZone{DraftZone: DraftZone{ID: zone.ID, ProposedSerial: source.ProposedSerial}}
 		}
 	}
-	views := make(map[DraftView]bool)
 	for _, id := range slices.SortedFunc(maps.Keys(affected), compareDraftZone) {
 		zone := affected[id]
 		draft.preview.Zones = append(draft.preview.Zones, zone.DraftZone)
 		if zone.reload {
 			draft.preview.Reload = append(draft.preview.Reload, id)
 		}
-		view := DraftView{Name: id.View, Class: id.Class}
+	}
+	slices.SortStableFunc(draft.preview.Zones, func(a, b DraftZone) int {
+		return compareDraftZone(a.ID, b.ID)
+	})
+	views := make(map[DraftView]bool)
+	for _, zone := range draft.preview.Zones {
+		view := DraftView{Name: zone.ID.View, Class: zone.ID.Class}
 		if !views[view] {
 			views[view] = true
 			draft.preview.Views = append(draft.preview.Views, view)

@@ -26,6 +26,8 @@ func (h *handler) registerZoneWorkflow(mux *http.ServeMux) {
 	edit := endpoint{rule: draftPreviewAccess.rule, action: journal.ViewPage}
 	mux.HandleFunc("GET "+layouts.ZoneCreatePath, h.authorize(edit, h.zoneDeclaration(false)))
 	mux.HandleFunc("GET "+layouts.ZoneImportPath, h.authorize(edit, h.zoneDeclaration(true)))
+	mux.HandleFunc("GET "+layouts.ClassicZoneCreatePath, h.authorize(edit, h.createClassicZone))
+	mux.HandleFunc("GET "+layouts.ClassicZoneEditPath, h.authorize(edit, h.editClassicZone))
 	mux.HandleFunc("GET "+layouts.SecondaryCreatePath, h.authorize(edit, h.createSecondary))
 	mux.HandleFunc("GET "+layouts.SecondaryEditPath, h.authorize(edit, h.editSecondary))
 	mux.HandleFunc("GET "+layouts.ZoneRecordsPath, h.authorize(edit, h.rrsetEditor))
@@ -66,6 +68,9 @@ func (h *handler) zoneDeclaration(importing bool) http.HandlerFunc {
 
 func browserDraftChanges(fields url.Values) ([]bind.DraftChange, string, error) {
 	mode, name := fields.Get("editor"), fields.Get("name")
+	if declaration := bind.DraftDeclaration(mode); declaration.IsClassic() {
+		return classicDraftChanges(fields, declaration)
+	}
 	if bind.DraftDeclaration(mode).IsSecondary() {
 		return secondaryDraftChanges(fields)
 	}

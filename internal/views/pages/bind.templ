@@ -62,6 +62,9 @@ templ ServiceStatus(locale localize.Locale, data ServiceData, csrf string) {
 				@bindDate(locale, "BindConfigured", data.Status.LastConfigured)
 			</dl>
 		</section>
+		if data.Operations != nil {
+			@operationsPanel(locale, *data.Operations, csrf)
+		}
 		if data.Systemd != nil {
 			@systemdPanel(locale, *data.Systemd, csrf)
 		}

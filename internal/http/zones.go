@@ -142,24 +142,22 @@ func (h *handler) lookupZone(w http.ResponseWriter, r *http.Request, action jour
 
 func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone) pages.ZoneDetailsData {
 	data := pages.ZoneDetailsData{Zone: h.zoneRow(r, zone)}
-	if zone.Type == namedzone.ZoneSecondary && h.canEditZones(r) {
-		data.SecondaryEditURL = zonePath(layouts.SecondaryEditPath, zone.ID, string(zone.Type))
+	if h.canEditZones(r) {
+		if zone.Type == namedzone.ZoneSecondary {
+			data.SecondaryEditURL = zonePath(layouts.SecondaryEditPath, zone.ID, string(zone.Type))
+		} else if len(bind.ClassicZoneDirectives(zone.Type)) != 0 {
+			data.ClassicEditURL = zonePath(layouts.ClassicZoneEditPath, zone.ID, string(zone.Type))
+		}
 	}
 	live := zone
 	if zone.InView != nil {
-		if !h.readBindObject(r, access.Zones, zone.InView.GrantID()) {
+		source, ok := h.readSharedZone(r, inventory, zone)
+		if !ok {
 			data.StatusProblem = "BindSharedStatusDenied"
 			return data
 		}
-		for _, source := range inventory.FindZones(*zone.InView) {
-			switch source.Type {
-			case namedzone.ZoneHint, namedzone.ZoneRedirect, namedzone.ZoneForward, bind.ZoneInView:
-				continue
-			}
-			live = source
-			data.InView = h.zoneRow(r, source)
-			break
-		}
+		live = source
+		data.InView = h.zoneRow(r, source)
 	}
 	if zone.MasterFile != nil {
 		file, resolved, err := h.bind.OpenRead(inventory.WorkingDirectory, zone.MasterFile.Path)
@@ -188,8 +186,10 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 		data.StatusProblem = "BindZoneStatusUnsupported"
 	case errors.Is(err, bind.ErrZoneStatusChanged):
 		data.StatusProblem = "BindZoneStatusChanged"
-	case zone.Type == namedzone.ZoneSecondary && errors.Is(err, bind.ErrZoneUnloaded):
+	case live.Type == namedzone.ZoneSecondary && errors.Is(err, bind.ErrZoneUnloaded):
 		data.StatusProblem = "BindSecondaryUnloaded"
+	case errors.Is(err, bind.ErrZoneUnloaded):
+		data.StatusProblem = "BindClassicZoneUnloaded"
 	default:
 		data.StatusProblem = bindProblemMessage(err, "BindZoneStatusUnavailable")
 	}

@@ -84,14 +84,19 @@ templ zoneIdentity(id bind.ZoneID) {
 	<input type="hidden" name="class" value={ id.Class }/>
 }
 
-templ zoneRemoveForm(page layouts.ApplicationPage, zone ZoneRow) {
+templ zoneRemoveForm(page layouts.ApplicationPage, zone ZoneRow, classic bool) {
 	<details class="bind-panel bind-remove">
 		<summary class="bind-link">{ page.Locale.Text("BindZoneRemove") }</summary>
 		<form class="bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit }>
 			<input type="hidden" name="csrf" value={ page.CSRF }/>
-			<input type="hidden" name="editor" value="remove"/>
+			{{ declaration := bind.DraftRemove }}
+			if classic {
+				{{ declaration = bind.DraftRemoveClassic }}
+				<input type="hidden" name="type" value={ zone.Type }/>
+			}
+			<input type="hidden" name="editor" value={ string(declaration) }/>
 			@zoneIdentity(zone.ID)
-			<p class="bind-note"><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { page.Locale.Text("BindDraftEffect.remove") }</p>
+			<p class="bind-note"><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class } · { zone.Type }</code> · { draftEffect(page.Locale, declaration) }</p>
 			@draftPreviewButton(page.Locale, "BindZonePreviewRemoval")
 		</form>
 	</details>

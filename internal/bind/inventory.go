@@ -79,7 +79,9 @@ type Zone struct {
 	InView           *ZoneID
 	EffectiveOptions OptionSet
 
-	close configPosition
+	close      configPosition
+	declared   OptionSet
+	sharedType namedzone.ZoneType
 }
 
 // View holds its typed declaration and configured options. The Zones and
@@ -243,6 +245,20 @@ func zoneDeclarationGroup(kind namedzone.ZoneType) namedzone.ZoneType {
 	}
 }
 
+// InViewSource returns the data-bearing declaration resolved in parse order.
+// A view can also have hint and redirect zones with the same name.
+func (i *Inventory) InViewSource(zone Zone) (Zone, bool) {
+	if zone.InView == nil || zone.sharedType == "" {
+		return Zone{}, false
+	}
+	for _, index := range i.zones[*zone.InView] {
+		if source := i.Zones[index]; source.Type == zone.sharedType {
+			return source, true
+		}
+	}
+	return Zone{}, false
+}
+
 func (i *Inventory) setSharedOptions(zone *Zone) error {
 	local := zone.EffectiveOptions
 	for _, index := range i.zones[*zone.InView] {
@@ -254,6 +270,7 @@ func (i *Inventory) setSharedOptions(zone *Zone) error {
 		case ZoneInView, namedzone.ZoneForward, namedzone.ZoneHint, namedzone.ZoneRedirect:
 			continue
 		}
+		zone.sharedType = source.Type
 		options := maps.Clone(source.EffectiveOptions)
 		options["in-view"] = local["in-view"]
 		for _, name := range []string{"forward", "forwarders"} {
@@ -308,7 +325,7 @@ func parseZone(stmt configStatement, view View, global OptionSet, directory stri
 	}
 
 	declared := collectOptions(stmt.body)
-	zone := Zone{ID: id, Source: stmt.source(), close: stmt.close}
+	zone := Zone{ID: id, Source: stmt.source(), close: stmt.close, declared: declared}
 	if err := zone.readDataSource(stmt, declared, directory); err != nil {
 		return Zone{}, err
 	}

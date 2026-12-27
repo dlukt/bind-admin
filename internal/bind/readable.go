@@ -54,7 +54,7 @@ func ReadableOptions(options OptionSet) []DirectiveSummary {
 		"allow-query", "allow-recursion", "allow-transfer", "allow-update",
 		"directory", "dnssec-policy", "dnssec-validation", "forward", "forwarders",
 		"inline-signing", "listen-on", "listen-on-v6", "notify", "primaries",
-		"recursion", "type", "update-policy",
+		"recursion", "server-addresses", "server-names", "type", "update-policy",
 	} {
 		for _, option := range options[name] {
 			summaries = append(summaries, DirectiveSummary{

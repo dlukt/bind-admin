@@ -44,6 +44,7 @@ type DraftZoneObservation struct {
 	DNSSerial    *uint32
 	DNSVerified  bool
 	Secondary    bool
+	Kind         namedzone.ZoneType
 }
 
 // DraftActivationError identifies a failed operation without including raw
@@ -61,16 +62,21 @@ func (e *DraftActivationError) Error() string {
 func (e *DraftActivationError) Unwrap() error { return e.Err }
 
 func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZone) (DraftZoneObservation, error) {
-	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary}
-	kind := namedzone.ZonePrimary
-	if target.Secondary {
-		kind = namedzone.ZoneSecondary
+	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary, Kind: target.Kind}
+	kind := target.Kind
+	if kind == "" {
+		kind = namedzone.ZonePrimary
+		if target.Secondary {
+			kind = namedzone.ZoneSecondary
+		}
 	}
 	status, err := b.ZoneStatus(ctx, Zone{ID: target.ID, Zone: namedzone.Zone{Type: kind}})
 	switch {
 	case err == nil:
 		observation.ControlState = "loaded"
-		observation.LoadedSerial = new(status.Serial)
+		if kind != namedzone.ZoneStaticStub {
+			observation.LoadedSerial = new(status.Serial)
+		}
 	case errors.Is(err, errZoneAbsent):
 		observation.ControlState = "absent"
 	case errors.Is(err, ErrZoneUnloaded):
@@ -83,19 +89,12 @@ func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZ
 
 func (b *Instance) runDraftActivation(ctx context.Context, reconfigure bool, reload []ZoneID, zones []draftActivationZone) ([]DraftZoneObservation, error) {
 	if reconfigure {
-		if _, err := b.runRNDC(ctx, "reconfig"); err != nil {
-			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
-		}
-		if err := b.waitReconfigure(ctx, true); err != nil {
+		if err := b.reconfigure(ctx); err != nil {
 			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
 		}
 	}
 	for _, id := range reload {
-		args, err := rndcZoneArguments(id)
-		if err == nil {
-			_, err = b.runRNDC(ctx, append([]string{"reload"}, args...)...)
-		}
-		if err != nil {
+		if err := b.reloadZone(ctx, id); err != nil {
 			return nil, &DraftActivationError{Operation: "reload", Zone: id, Err: err}
 		}
 	}
@@ -116,6 +115,22 @@ func (b *Instance) runDraftActivation(ctx context.Context, reconfigure bool, rel
 		}
 		previous, previousErr = observations, err
 	}
+}
+
+func (b *Instance) reconfigure(ctx context.Context) error {
+	if _, err := b.runRNDC(ctx, "reconfig"); err != nil {
+		return err
+	}
+	return b.waitReconfigure(ctx, true)
+}
+
+func (b *Instance) reloadZone(ctx context.Context, id ZoneID) error {
+	args, err := rndcZoneArguments(id)
+	if err != nil {
+		return err
+	}
+	_, err = b.runRNDC(ctx, append([]string{"reload"}, args...)...)
+	return err
 }
 
 func (b *Instance) waitReconfigure(ctx context.Context, checkFailure bool) error {
@@ -158,13 +173,15 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 		case err != nil:
 		case zone.Secondary:
 			err = verifySecondaryControl(observation, zone.After)
+		case zone.Kind != "":
+			err = verifyClassicControl(observation, zone.After)
 		default:
 			err = verifyDraftControl(observation, zone.After)
 		}
 		if err != nil && failure == nil {
 			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
 		}
-		if !zone.Secondary {
+		if !zone.Secondary && zone.Kind == "" {
 			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
 			observation.DNSVerified = err == nil
 			if err != nil && failure == nil {
@@ -181,6 +198,15 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 func verifySecondaryControl(observation DraftZoneObservation, expected *activationZoneImage) error {
 	if expected == nil && observation.ControlState == "absent" ||
 		expected != nil && (observation.ControlState == "loaded" || observation.ControlState == "unloaded") {
+		return nil
+	}
+	return ErrDraftLiveState
+}
+
+func verifyClassicControl(observation DraftZoneObservation, expected *activationZoneImage) error {
+	if expected == nil && observation.ControlState == "absent" ||
+		expected != nil && (observation.ControlState == "loaded" ||
+			expected.AllowUnloaded && observation.ControlState == "unloaded") {
 		return nil
 	}
 	return ErrDraftLiveState

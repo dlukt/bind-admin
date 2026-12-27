@@ -110,8 +110,10 @@ func (h *handler) applyConfirmedDraft(w http.ResponseWriter, r *http.Request, ki
 		if len(preview.Zones) == 1 {
 			zone := preview.Zones[0]
 			switch {
-			case zone.Declaration == bind.DraftRemove:
+			case zone.Declaration.IsRemoval():
 				data.BackURL = "/zones"
+			case zone.Declaration.IsClassic():
+				data.ZoneURL = zoneDetailPath(zone.ID, string(zone.Kind))
 			case zone.Declaration.IsSecondary():
 				data.ZoneURL = zoneDetailPath(zone.ID, "secondary")
 			default:

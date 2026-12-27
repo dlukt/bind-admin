@@ -8,6 +8,8 @@ import (
 	"io"
 	"maps"
 	"slices"
+
+	"github.com/dlukt/namedzone"
 )
 
 var (
@@ -24,11 +26,20 @@ const (
 	DraftRemove          DraftDeclaration = "remove"
 	DraftCreateSecondary DraftDeclaration = "create-secondary"
 	DraftEditSecondary   DraftDeclaration = "edit-secondary"
+	DraftCreateClassic   DraftDeclaration = "create-classic"
+	DraftEditClassic     DraftDeclaration = "edit-classic"
+	DraftRemoveClassic   DraftDeclaration = "remove-classic"
 )
 
 func (d DraftDeclaration) IsSecondary() bool {
 	return d == DraftCreateSecondary || d == DraftEditSecondary
 }
+
+func (d DraftDeclaration) IsClassic() bool {
+	return d == DraftCreateClassic || d == DraftEditClassic || d == DraftRemoveClassic
+}
+
+func (d DraftDeclaration) IsRemoval() bool { return d == DraftRemove || d == DraftRemoveClassic }
 
 // DraftChange adds a declaration, RRset changes, or a masterfile source edit.
 // MasterText contains the initial masterfile for a create. Multiple entries
@@ -42,6 +53,7 @@ type DraftChange struct {
 	RRsets       []RRsetChange       `json:"rrsets"`
 	MasterSource *MasterSourceChange `json:"masterSource"`
 	Secondary    *SecondaryOptions   `json:"secondary,omitempty"`
+	Classic      *ClassicZoneChange  `json:"classic,omitempty"`
 }
 
 // FileRevision identifies a file's base bytes. Exists distinguishes a new
@@ -100,6 +112,7 @@ type DraftView struct {
 
 type DraftZone struct {
 	ID             ZoneID
+	Kind           namedzone.ZoneType
 	Declaration    DraftDeclaration
 	ActiveSerial   *uint32
 	ProposedSerial *uint32
@@ -189,20 +202,39 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		return nil, ErrDraftLimit
 	}
 	var plans []*draftZonePlan
-	byZone := make(map[ZoneID]*draftZonePlan)
+	type declarationKey struct {
+		id    ZoneID
+		group namedzone.ZoneType
+	}
+	byZone := make(map[declarationKey]*draftZonePlan)
 	for _, change := range changes {
 		id, err := NewZoneID(change.Zone.View, change.Zone.Class, change.Zone.Name)
 		if err != nil {
 			return nil, ErrDraftChange
 		}
-		if !change.Declaration.IsSecondary() && change.Secondary != nil {
+		if !change.Declaration.IsSecondary() && change.Secondary != nil ||
+			change.Declaration.IsClassic() != (change.Classic != nil) {
 			return nil, ErrDraftChange
 		}
 		if change.MasterSource != nil && (change.Declaration != "" || len(change.RRsets) != 0 ||
 			!validPath(change.MasterSource.Path) || len(change.MasterSource.Revision) != 2*sha256.Size) {
 			return nil, ErrDraftChange
 		}
+		key := declarationKey{id: id}
 		switch change.Declaration {
+		case DraftCreateClassic, DraftEditClassic, DraftRemoveClassic:
+			directives := ClassicZoneDirectives(change.Classic.Type)
+			if len(directives) == 0 || change.MasterFile != "" || change.MasterText != "" ||
+				change.Declaration != DraftCreateClassic && change.ConfigPath != "" ||
+				change.Declaration == DraftRemoveClassic && len(change.Classic.Settings) != 0 {
+				return nil, ErrDraftChange
+			}
+			for name := range change.Classic.Settings {
+				if !slices.Contains(directives, name) {
+					return nil, ErrDraftChange
+				}
+			}
+			key.group = zoneDeclarationGroup(change.Classic.Type)
 		case DraftCreateSecondary, DraftEditSecondary:
 			if change.Secondary == nil || change.MasterFile != "" || change.MasterText != "" ||
 				change.Declaration == DraftCreateSecondary && len(change.Secondary.Primaries) == 0 ||
@@ -222,10 +254,10 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		default:
 			return nil, ErrDraftChange
 		}
-		plan := byZone[id]
+		plan := byZone[key]
 		if plan == nil {
 			plan = &draftZonePlan{DraftChange: DraftChange{Zone: id}}
-			byZone[id] = plan
+			byZone[key] = plan
 			plans = append(plans, plan)
 		}
 		for _, rrset := range change.RRsets {
@@ -252,10 +284,17 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 				}
 				plan.Secondary = &options
 			}
+			if change.Classic != nil {
+				settings := make(map[string][]string, len(change.Classic.Settings))
+				for name, values := range change.Classic.Settings {
+					settings[name] = slices.Clone(values)
+				}
+				plan.Classic = &ClassicZoneChange{Type: change.Classic.Type, Settings: settings}
+			}
 		}
 	}
 	for _, plan := range plans {
-		if (plan.Declaration == DraftRemove || plan.Declaration.IsSecondary()) && len(plan.RRsets) != 0 ||
+		if (plan.Declaration.IsRemoval() || plan.Declaration.IsSecondary() || plan.Declaration.IsClassic()) && len(plan.RRsets) != 0 ||
 			plan.MasterSource != nil && (plan.Declaration != "" || len(plan.RRsets) != 0) {
 			return nil, ErrDraftConflict
 		}
@@ -264,6 +303,9 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 }
 
 func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error {
+	if plan.Declaration.IsClassic() {
+		return d.planClassicZone(ctx, plan)
+	}
 	if plan.Declaration.IsSecondary() {
 		return d.planSecondary(ctx, plan)
 	}

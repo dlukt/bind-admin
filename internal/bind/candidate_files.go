@@ -35,11 +35,13 @@ func newCandidateInputs(b *Instance, draft *Draft) *candidateInputs {
 		bases: make(map[string]FileRevision), edits: make(map[string]string),
 		readFiles: make(map[string]string),
 	}
-	for _, base := range draft.bases {
-		inputs.bases[base.Path] = base
-	}
-	for _, edit := range draft.files {
-		inputs.edits[edit.Base.Path] = edit.After
+	if draft != nil {
+		for _, base := range draft.bases {
+			inputs.bases[base.Path] = base
+		}
+		for _, edit := range draft.files {
+			inputs.edits[edit.Base.Path] = edit.After
+		}
 	}
 	return inputs
 }
@@ -315,22 +317,27 @@ func (c *candidateWorkspace) stageMasters(ctx context.Context, inv *Inventory) (
 		if !loadsMaster(zone) {
 			continue
 		}
-		var raw bool
-		if format := zone.EffectiveOptions["masterfile-format"]; len(format) > 0 && zone.Type != namedzone.ZoneHint {
-			word, _ := format[0].statement.word()
-			raw = strings.EqualFold(word, "raw")
-		}
-		path := zone.MasterFile
-		master, err := c.stageMaster(ctx, inv.WorkingDirectory, path.Name, raw, path.Source, nil)
+		candidate, err := c.stageZone(ctx, inv.WorkingDirectory, zone)
 		if err != nil {
 			return nil, err
 		}
-		if err := c.replaceConfigPath(path.argument, master.path()); err != nil {
+		if err := c.replaceConfigPath(zone.MasterFile.argument, candidate.master.path()); err != nil {
 			return nil, err
 		}
-		zones = append(zones, candidateZone{zone: zone, master: master, raw: raw})
+		zones = append(zones, candidate)
 	}
 	return zones, c.writeConfig(ctx)
+}
+
+func (c *candidateWorkspace) stageZone(ctx context.Context, directory string, zone Zone) (candidateZone, error) {
+	var raw bool
+	if format := zone.EffectiveOptions["masterfile-format"]; len(format) > 0 && zone.Type != namedzone.ZoneHint {
+		word, _ := format[0].statement.word()
+		raw = strings.EqualFold(word, "raw")
+	}
+	path := zone.MasterFile
+	master, err := c.stageMaster(ctx, directory, path.Name, raw, path.Source, nil)
+	return candidateZone{zone: zone, master: master, raw: raw}, err
 }
 
 // Follow only the directives that open more files. BIND can then report

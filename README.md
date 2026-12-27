@@ -224,6 +224,32 @@ refresh a secondary or retransfer it at the same serial. A successful action
 in the journal records BIND's acceptance of the request. The status log and
 live SOA serial show the observed transfer result for that class and view.
 
+Use **Create another zone type** for Forward, Stub, Static Stub, Hint,
+Redirect, and Mirror declarations. The form supports forwarding endpoints,
+primary servers, static-stub servers, and the zone files applicable to each
+type. Advanced settings remain available in the configuration source editor.
+All six types use the checked configuration draft to apply changes. Stub and
+Mirror zones offer refresh and retransfer. Redirect zones can reload an
+existing masterfile or retransfer data from their primaries. An `in-view`
+zone links to its data source when the account can read both declarations.
+
+### Configuration checks and DNS diagnostics
+
+Administrators can check the files on disk from **Operations**. The check
+uses `named-checkconf` and `named-checkconf -z` through the same private
+workspace as draft validation. **Reconfigure BIND** runs those checks before
+`rndc reconfig`. **Reload a static primary zone** checks its masterfile,
+reloads the selected zone, class and view, and shows the serial BIND reports
+for that target. The actions share the lock used by draft activation.
+
+Cache controls appear for the view-scoped commands advertised by the
+installed `rndc`. Choose a view with a unique name. Views sharing its cache
+are also affected. **DNS diagnostics** sends ordinary queries without
+recursion to the destination and optional source IP in `BIND_DNS_TARGETS`.
+The implicit IN view defaults to `127.0.0.1:53`. The result shows the
+response code, authoritative flag and bounded record sections.
+[BIND administrator manual](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#rndc-name-server-control-utility)
+
 ### Optional systemd service control
 
 **Operations** shows the observed load and runtime state of `BIND_UNIT` from
@@ -326,8 +352,9 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test` | Generate templ and run the Go tests |
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
-| `make test-bind-browser` | Drive static-zone and server configuration workflows in Chromium against BIND on isolated Trixie |
+| `make test-bind-browser` | Drive static-zone editing, configuration settings and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
+| `make test-bind-classic` | Verify classic zone forms, actions, and shared views with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -391,12 +418,17 @@ Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and R
 
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
 
-Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The test verifies SOA and record answers through the appropriate view and checks the zone table and download as a reader with an individual zone grant. It also checks TSIG file attachment, rejected and valid update rules, and statistics activation under the document nonce policy.
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP.
 
 Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,
 loaded and copied serials, and transfer results for two views of the same zone.
 Use `make test-bind-secondary BIND_TEST_VARIANT=isc` for the pinned ISC release.
+
+Run `make test-bind-classic` to configure the six classic zone types in
+Chromium, exercise their RNDC actions, and verify forwarding and data shared
+across views. Use `make test-bind-classic BIND_TEST_VARIANT=isc` for the
+pinned ISC release.
 
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 

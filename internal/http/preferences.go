@@ -129,6 +129,8 @@ func noticeMessage(kind string) string {
 		return "BindTransferQueued.refresh"
 	case "zone-retransfer":
 		return "BindTransferQueued.retransfer"
+	case "zone-reload":
+		return "BindTransferQueued.reload"
 	default:
 		return ""
 	}

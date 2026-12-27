@@ -33,6 +33,7 @@ type ServiceData struct {
 	LogProblem     string
 	LoadErrors     []LoadErrorRow
 	Systemd        *bind.SystemdStatus
+	Operations     *OperationsData
 }
 
 type LoadErrorRow struct {
@@ -112,6 +113,7 @@ type ZoneDetailsData struct {
 	Events           bind.ZoneEvents
 	LogProblem       string
 	SecondaryEditURL string
+	ClassicEditURL   string
 	TransferActions  []bind.ZoneTransferAction
 	TransferProblem  string
 	CSRF             string
