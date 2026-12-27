@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -133,4 +134,45 @@ func TestServiceSettingsRejectUnapprovedFiles(t *testing.T) {
 		t.Fatal("the TSIG attachment accepted a world-readable key")
 	}
 	assertFileText(t, cfg.MainConfig, "")
+}
+
+func TestZonePolicyScopesKeepDeclaredClass(t *testing.T) {
+	cfg := settingsTestConfig(t, "BIND 9.20.32 (Stable Release)\n")
+	b := openInstance(t, cfg)
+	for _, test := range []struct {
+		name, text string
+		want       []string
+	}{
+		{
+			name: "explicit class in an invalid implicit-view configuration",
+			text: `zone "example.test" { type primary; file "ordinary.db"; };
+zone "example.test" CHAOS { type primary; file "chaos.db"; };
+`,
+			want: []string{"IN", "CH"},
+		},
+		{
+			name: "enclosing class in a non-IN view",
+			text: `view "chaos" CHAOS {
+  zone "example.test" { type primary; file "chaos.db"; };
+};`,
+			want: []string{"CH"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			writeFile(t, cfg.MainConfig, test.text)
+			settings, err := b.ConfigSettings(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var classes []string
+			for _, scope := range settings.Scopes {
+				if scope.Kind == ConfigZoneScope {
+					classes = append(classes, scope.Class)
+				}
+			}
+			if !slices.Equal(test.want, classes) {
+				t.Fatalf("zone policy scope classes = %v, want %v", classes, test.want)
+			}
+		})
+	}
 }

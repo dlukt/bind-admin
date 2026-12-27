@@ -18,9 +18,12 @@ func (s *ConfigSettings) addZonePolicyScopes(statements []configStatement, view,
 		if stmt.keyword != "zone" || !plainBlock(stmt) {
 			continue
 		}
-		name, _, err := blockIdentity(stmt)
+		name, zoneClass, err := blockIdentity(stmt)
 		if err != nil {
 			continue
+		}
+		if zoneClass == "" {
+			zoneClass = class
 		}
 		declared := collectOptions(stmt.body)
 		kind, err := declared.single("type")
@@ -44,7 +47,7 @@ func (s *ConfigSettings) addZonePolicyScopes(statements []configStatement, view,
 			continue
 		}
 		s.Scopes = append(s.Scopes, ConfigSettingScope{
-			Kind: ConfigZoneScope, Name: name, View: view, Class: class, Source: stmt.source(), Settings: rows,
+			Kind: ConfigZoneScope, Name: name, View: view, Class: zoneClass, Source: stmt.source(), Settings: rows,
 		})
 	}
 }
