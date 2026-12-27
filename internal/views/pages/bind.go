@@ -32,6 +32,8 @@ type ServiceData struct {
 	ShowLoadErrors bool
 	LogProblem     string
 	LoadErrors     []LoadErrorRow
+	Logs           *OperationLogs
+	Statistics     *OperationStatistics
 	Systemd        *bind.SystemdStatus
 	Operations     *OperationsData
 }

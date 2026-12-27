@@ -28,6 +28,10 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 			if canOperate {
 				tasks.Go(func() { data.Operations = h.operationsData(r, result) })
 			}
+			if h.readBindObject(r, access.Operations, h.bind.ServiceUnit()) {
+				tasks.Go(func() { data.Logs = h.operationLogs(r) })
+				tasks.Go(func() { data.Statistics = h.operationStatistics(r) })
+			}
 			tasks.Go(func() {
 				observed := h.bind.SystemdStatus(r.Context(), canOperate)
 				data.Systemd = &observed

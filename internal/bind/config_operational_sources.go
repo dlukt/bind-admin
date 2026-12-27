@@ -18,16 +18,20 @@ func (b *Instance) ConfiguredLogFiles(ctx context.Context) ([]ConfiguredLogFile,
 	if err != nil {
 		return nil, err
 	}
+	return b.configuredLogFiles(ctx, scan), ctx.Err()
+}
+
+func (b *Instance) configuredLogFiles(ctx context.Context, scan *configScan) []ConfiguredLogFile {
 	var files []ConfiguredLogFile
 	scan.serviceFiles(func(ref configServiceFile, stmt configStatement) {
-		if ref.kind == "log" {
+		if ref.kind == "log" && ctx.Err() == nil {
 			path, err := b.read.resolvePath("", ref.path, true)
 			if err == nil && (path.info == nil || path.info.Mode().IsRegular()) {
 				files = append(files, ConfiguredLogFile{Path: ref.path, Source: stmt.source()})
 			}
 		}
 	})
-	return files, ctx.Err()
+	return files
 }
 
 // StatisticsListener reports a configured bind address and port. A wildcard

@@ -13,7 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,18 +142,9 @@ func TestIsolatedBindServiceSettings(t *testing.T) {
 	if err != nil || len(listeners) != 1 || listeners[0].Address.String() != "127.0.0.1:18083" {
 		t.Fatalf("configured statistics listeners = %+v, %v", listeners, err)
 	}
-	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listeners[0].Address.String()+"/json/v1/server", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("Content-Type"), "application/json") {
-		t.Fatal("BIND did not serve its statistics JSON on the configured listener")
+	stats, err := b.ReadServerStatistics(t.Context())
+	if err != nil || stats.Endpoint != listeners[0].Address || stats.Collected.IsZero() || len(stats.Groups) == 0 {
+		t.Fatalf("BIND server statistics = %+v, %v", stats, err)
 	}
 
 	tlsPath := filepath.Join(cfg.WorkDir, "t33-profile.conf")

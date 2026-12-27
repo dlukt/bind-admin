@@ -212,6 +212,23 @@ empty after rotation. The app extracts recognized, view-specific events and
 safe fields. It needs read permission on the file and search permission on
 its directory. Include the directory in `BIND_READ_ROOTS`.
 
+Administrators can view **BIND logs** and **BIND statistics** on **Operations**.
+The log view checks `BIND_STATUS_LOG` first and then configured file channels
+under `BIND_READ_ROOTS`. It reads up to four files and displays up to 25
+recognized service, zone load, and transfer events from the last 256 KiB of each
+file. Event times, zone identities and SOA serials come from the approved
+sources and the configured zone inventory. The overview and zone details use
+`BIND_STATUS_LOG` to show recent load errors and transfer results according to
+the user's zone grants.
+
+The statistics view reads selected numeric counters and timestamps from the
+first loopback or wildcard listener in `statistics-channels`. Wildcard
+listeners are queried through the corresponding loopback address. Prefer
+`inet 127.0.0.1 port 8053 allow { 127.0.0.1; };` in the BIND configuration.
+The request uses the server counters in JSON or XML, with a two-second
+deadline and a 256 KiB response limit.
+[BIND statistics channels](https://bind9.readthedocs.io/en/v9.20.32/reference.html#statistics-channels-block-definition-and-usage)
+
 Administrators can add a secondary zone or edit its configuration through the
 same preview, validation and activation workflow. Enter primary addresses with
 optional ports or reference an existing named `primaries` list. A new local
