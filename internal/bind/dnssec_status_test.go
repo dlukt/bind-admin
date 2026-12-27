@@ -16,6 +16,8 @@ key: 12460 (ECDSAP256SHA256), CSK
   published:      yes - since Sun Dec 27 01:33:57 2026
   key signing:    yes - since Sun Dec 27 01:33:57 2026
   zone signing:   no  - scheduled Sun Dec 27 02:33:57 2026
+  Next rollover scheduled on Sun Jan  3 01:33:57 2027
+  - goal:          omnipresent
   - ds:            rumoured
 
 key: 25695 (RSASHA256), ZSK
@@ -30,6 +32,7 @@ key: 25695 (RSASHA256), ZSK
 	if first.Tag != 12460 || first.algorithmID() != dns.ECDSAP256SHA256 || first.Role != "CSK" ||
 		first.Published == nil || !*first.Published || first.KeySigning == nil || !*first.KeySigning ||
 		first.ZoneSigning == nil || *first.ZoneSigning || first.DSState != "rumoured" ||
+		first.Goal != "omnipresent" || first.Rollover != "scheduled" || first.RolloverAt != "Sun Jan  3 01:33:57 2027" ||
 		second.Tag != 25695 || second.Role != "ZSK" || second.KeySigning != nil ||
 		second.Published == nil || *second.Published || second.DSState != "" {
 		t.Fatalf("observed keys = %+v", status.Keys)

@@ -3,10 +3,13 @@ package pages
 import (
 	"strconv"
 
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/internal/bind"
 	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
 )
 
-templ zoneDNSSEC(locale localize.Locale, data ZoneDNSSECData) {
+templ zoneDNSSEC(locale localize.Locale, zone ZoneRow, data ZoneDNSSECData, csrf string) {
 	<section class="bind-panel bind-stack" aria-labelledby="zone-dnssec-title">
 		<div class="bind-panel-heading">
 			<h2 id="zone-dnssec-title">DNSSEC</h2>
@@ -39,6 +42,7 @@ templ zoneDNSSEC(locale localize.Locale, data ZoneDNSSECData) {
 								<th scope="col">{ locale.Text("BindDNSSECKeySigning") }</th>
 								<th scope="col">{ locale.Text("BindDNSSECZoneSigning") }</th>
 								<th scope="col">{ locale.Text("BindDNSSECParentDS") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECRollover") }</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -53,6 +57,16 @@ templ zoneDNSSEC(locale localize.Locale, data ZoneDNSSECData) {
 									<td>
 										if key.DSState != "" {
 											{ locale.Text("BindDNSSECDSState." + key.DSState) }
+										} else {
+											{ locale.Text("BindDNSSECNotReported") }
+										}
+									</td>
+									<td>
+										if key.Rollover != "" {
+											{ locale.Text("BindDNSSECRolloverState." + key.Rollover) }
+											if key.RolloverAt != "" {
+												<code>{ key.RolloverAt }</code>
+											}
 										} else {
 											{ locale.Text("BindDNSSECNotReported") }
 										}
@@ -79,10 +93,53 @@ templ zoneDNSSEC(locale localize.Locale, data ZoneDNSSECData) {
 					</dd>
 				</div>
 			</dl>
-		} else {
+		} else if data.ShowSigning {
 			<p class="bind-note">{ locale.Text("BindDNSSECNoSigningRecords") }</p>
 		}
+		if data.OperationsProblem != "" {
+			@bindIssue(locale, BindProblem{Message: data.OperationsProblem})
+		} else if len(data.Operations) > 0 {
+			<h3>{ locale.Text("BindDNSSECOperations") }</h3>
+			<ul class="bind-facts">
+				for _, option := range data.Operations {
+					<li>@dnssecOperationConfirmation(locale, zone, data.PolicyStatus.Policy, option, csrf)</li>
+				}
+			</ul>
+		}
 	</section>
+}
+
+templ dnssecOperationConfirmation(locale localize.Locale, zone ZoneRow, policy string, option bind.DNSSECOperationOption, csrf string) {
+	{{ action := string(option.Action) }}
+	<details>
+		<summary class="bind-link cursor-pointer">{ locale.Text("BindDNSSECOperation." + action) }</summary>
+		<form method="post" action={ templ.SafeURL(layouts.ZoneDNSSECOperationPath + action) } class="bind-stack mt-2">
+			<input type="hidden" name="csrf" value={ csrf }/>
+			@zoneIdentity(zone.ID)
+			<input type="hidden" name="type" value={ zone.Type }/>
+			<input type="hidden" name="policy" value={ policy }/>
+			<p class="bind-note">
+				<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code>
+				{ locale.Text("BindDNSSECOperationEffect." + action) }
+			</p>
+			if option.Action.NeedsKey() {
+				<div class="bind-field">
+					<label for={ "dnssec-key-" + action }>{ locale.Text("BindDNSSECOperationKey") }</label>
+					<select id={ "dnssec-key-" + action } name="key" required>
+						<option value="">{ locale.Text("BindDNSSECChooseKey") }</option>
+						for _, key := range option.Keys {
+							<option value={ key.ID().String() }>{ strconv.FormatUint(uint64(key.Tag), 10) } · { key.Algorithm } · { key.Role }</option>
+						}
+					</select>
+				</div>
+			}
+			<div>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline, Attributes: templ.Attributes{"name": "confirm", "value": "yes"}}) {
+					{ locale.Text("BindDNSSECOperationConfirm." + action) }
+				}
+			</div>
+		</form>
+	</details>
 }
 
 templ dnssecKeyFlag(locale localize.Locale, value *bool) {

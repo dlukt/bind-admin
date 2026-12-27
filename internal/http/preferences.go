@@ -131,6 +131,10 @@ func noticeMessage(kind string) string {
 		return "BindTransferQueued.retransfer"
 	case "zone-reload":
 		return "BindTransferQueued.reload"
+	case "zone-dnssec-accepted":
+		return "BindDNSSECOperationAccepted"
+	case "zone-dnssec-unconfirmed":
+		return "BindDNSSECOperationUnconfirmed"
 	default:
 		return ""
 	}

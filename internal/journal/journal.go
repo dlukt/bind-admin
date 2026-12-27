@@ -30,6 +30,11 @@ const (
 	ActivateDraft              Action = "zones.draft.activate"
 	ExportZone                 Action = "zones.export"
 	ExportDS                   Action = "zones.dnssec.export"
+	DNSSECRollover             Action = "zones.dnssec.rollover"
+	DNSSECDSPublished          Action = "zones.dnssec.ds-published"
+	DNSSECDSWithdrawn          Action = "zones.dnssec.ds-withdrawn"
+	DNSSECStep                 Action = "zones.dnssec.step"
+	DNSSECLoadKeys             Action = "zones.dnssec.loadkeys"
 	NotifyZone                 Action = "zones.notify"
 	RefreshZone                Action = "zones.refresh"
 	RetransferZone             Action = "zones.retransfer"
@@ -51,7 +56,8 @@ func Actions() []Action {
 	return []Action{
 		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
 		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, PreviewDraft, ActivateDraft, ExportZone, CheckTransport,
-		ExportDS, NotifyZone, RefreshZone, RetransferZone, ReloadRedirect,
+		ExportDS, DNSSECRollover, DNSSECDSPublished, DNSSECDSWithdrawn, DNSSECStep, DNSSECLoadKeys,
+		NotifyZone, RefreshZone, RetransferZone, ReloadRedirect,
 		PreviewConfigurationDraft, ActivateConfigurationDraft, StartService, StopService, RestartService,
 		CheckConfiguration, Reconfigure, ReloadPrimary, FlushCache, FlushCacheName, FlushCacheTree, QueryDNS,
 	}

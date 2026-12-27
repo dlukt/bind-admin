@@ -16,11 +16,12 @@ import (
 )
 
 func (h *handler) zoneDNSSECData(r *http.Request, zone, live bind.Zone, status bind.ZoneStatus) *pages.ZoneDNSSECData {
-	if !live.SupportsDNSSECStatus() || (!live.InlineSigning && !status.Signed &&
-		status.KeyMode != "automatic" && status.KeyMode != "on command") {
+	canOperate := zone.InView == nil && h.canOperateZone(r, zone.ID)
+	showSigning := live.InlineSigning || status.Signed || status.KeyMode == "automatic" || status.KeyMode == "on command"
+	if !live.SupportsDNSSECStatus() || (!showSigning && !canOperate) {
 		return nil
 	}
-	data := &pages.ZoneDNSSECData{}
+	data := &pages.ZoneDNSSECData{ShowSigning: showSigning}
 	if status.Signed {
 		data.ExportURL = zonePath(layouts.ZoneDSExportPath, zone.ID, string(zone.Type))
 	}
@@ -29,12 +30,18 @@ func (h *handler) zoneDNSSECData(r *http.Request, zone, live bind.Zone, status b
 		keys, err := h.bind.DNSSECKeyStatus(r.Context(), live)
 		data.PolicyStatus = keys
 		data.PolicyProblem = dnssecProblem(err, "BindDNSSECKeysUnavailable")
+		if err == nil && canOperate {
+			data.Operations, err = h.bind.DNSSECOperationOptions(r.Context(), live, keys)
+			data.OperationsProblem = dnssecProblem(err, "BindDNSSECOperationUnavailable")
+		}
 	})
-	tasks.Go(func() {
-		signing, err := h.bind.DNSSECSigningStatus(r.Context(), live)
-		data.Signing = signing
-		data.SigningProblem = dnssecProblem(err, "BindDNSSECSigningUnavailable")
-	})
+	if showSigning {
+		tasks.Go(func() {
+			signing, err := h.bind.DNSSECSigningStatus(r.Context(), live)
+			data.Signing = signing
+			data.SigningProblem = dnssecProblem(err, "BindDNSSECSigningUnavailable")
+		})
+	}
 	tasks.Wait()
 	return data
 }

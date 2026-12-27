@@ -188,7 +188,7 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 			}
 		</section>
 		if data.DNSSEC != nil {
-			@zoneDNSSEC(locale, *data.DNSSEC)
+			@zoneDNSSEC(locale, data.Zone, *data.DNSSEC, data.CSRF)
 		}
 		@zoneTransferPanel(locale, data)
 		@zoneEvents(locale, data)
