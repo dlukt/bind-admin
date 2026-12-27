@@ -16,6 +16,7 @@ templ Zones(page layouts.ApplicationPage, data ZonesData) {
 				<div class="bind-actions">
 					<a class="bind-link" href={ layouts.ZoneImportPath }>{ page.Locale.Text("BindZoneImport") }</a>
 					<a class="bind-link" href={ layouts.SecondaryCreatePath }>{ page.Locale.Text("BindSecondaryCreate") }</a>
+					<a class="bind-link" href={ layouts.ClassicZoneCreatePath }>{ page.Locale.Text("BindClassicZoneCreate") }</a>
 					@button.Button(button.Props{Href: layouts.ZoneCreatePath}) {
 						{ page.Locale.Text("BindZoneCreate") }
 					}
@@ -105,8 +106,8 @@ templ ZoneDetails(page layouts.ApplicationPage, data ZoneDetailsData) {
 			</form>
 		</div>
 		@ZoneDetailsResult(page.Locale, data)
-		if data.Records != nil && data.Records.CanEdit {
-			@zoneRemoveForm(page, data.Zone)
+		if data.ClassicEditURL != "" || data.Records != nil && data.Records.CanEdit {
+			@zoneRemoveForm(page, data.Zone, data.ClassicEditURL != "")
 			@draftFeedback(page.Locale)
 			@DraftPreviewResult(page.Locale, DraftPageData{})
 		}
@@ -116,14 +117,16 @@ templ ZoneDetails(page layouts.ApplicationPage, data ZoneDetailsData) {
 templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 	<div id={ ZoneStatusID } class="bind-stack">
 		if data.InView.URL != "" {
-			<p class="bind-note">
-				{ locale.Text("BindSharedDataSource") }
-				<a class="bind-link" href={ templ.SafeURL(data.InView.URL) }><code>{ data.InView.ID.View }</code></a>
-			</p>
+			@sharedZoneLink(locale, data.InView)
 		}
 		if data.SecondaryEditURL != "" {
 			<div class="bind-actions">
 				<a class="bind-link" href={ templ.SafeURL(data.SecondaryEditURL) }>{ locale.Text("BindSecondaryEdit") }</a>
+			</div>
+		}
+		if data.ClassicEditURL != "" {
+			<div class="bind-actions">
+				<a class="bind-link" href={ templ.SafeURL(data.ClassicEditURL) }>{ locale.Text("BindClassicZoneEdit") }</a>
 			</div>
 		}
 		if data.Records != nil {
@@ -135,7 +138,9 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 				@bindIssue(locale, BindProblem{Message: data.StatusProblem})
 			} else {
 				<dl class="bind-facts">
-					@bindNumber(locale, "BindLoadedSerial", data.Status.Serial)
+					if data.Zone.Type != "static-stub" && data.InView.Type != "static-stub" {
+						@bindNumber(locale, "BindLoadedSerial", data.Status.Serial)
+					}
 					if data.Status.SignedSerial != nil {
 						@bindNumber(locale, "BindSignedSerial", *data.Status.SignedSerial)
 					}

@@ -22,6 +22,7 @@ func (h *handler) registerZoneTransfers(mux *http.ServeMux) {
 		{bind.NotifyZone, journal.NotifyZone},
 		{bind.RefreshZone, journal.RefreshZone},
 		{bind.RetransferZone, journal.RetransferZone},
+		{bind.ReloadZone, journal.ReloadRedirect},
 	} {
 		mux.HandleFunc("POST "+layouts.ZoneTransferPath+string(route.command), h.authorize(endpoint{
 			rule:   access.Rule{Permission: access.Operate, Object: access.Object{Kind: access.Zones}},
@@ -61,7 +62,11 @@ func (h *handler) zoneTransfer(command bind.ZoneTransferAction, action journal.A
 		r = r.WithContext(context.WithoutCancel(r.Context()))
 		if err != nil {
 			h.audit(r, actor, target, action, journal.Failed)
-			status, problem := http.StatusServiceUnavailable, transferProblem(err, "BindTransferRequestFailed")
+			fallback := "BindTransferRequestFailed"
+			if command == bind.ReloadZone {
+				fallback = "BindClassicReloadFailed"
+			}
+			status, problem := http.StatusServiceUnavailable, transferProblem(err, fallback)
 			switch {
 			case errors.Is(err, bind.ErrZoneNotFound):
 				status, problem = http.StatusNotFound, "BindZoneNotFound"
@@ -94,11 +99,20 @@ func transferForm(r *http.Request) (bind.ZoneID, namedzone.ZoneType, error) {
 	name, class, view := r.PostForm.Get("name"), r.PostForm.Get("class"), r.PostForm.Get("view")
 	kind := namedzone.ZoneType(r.PostForm.Get("type"))
 	if !validBindQuery(name, 1024) || !validBindQuery(view, 1024) || !validBindQuery(class, 16) ||
-		class == "" || view == "" || (kind != namedzone.ZonePrimary && kind != namedzone.ZoneSecondary) {
+		class == "" || view == "" || !zoneControlType(kind) {
 		return bind.ZoneID{}, "", bind.ErrDraftChange
 	}
 	id, err := bind.NewZoneID(view, class, name)
 	return id, kind, err
+}
+
+func zoneControlType(kind namedzone.ZoneType) bool {
+	switch kind {
+	case namedzone.ZonePrimary, namedzone.ZoneSecondary, namedzone.ZoneStub, namedzone.ZoneMirror, namedzone.ZoneRedirect:
+		return true
+	default:
+		return false
+	}
 }
 
 func transferProblem(err error, fallback string) string {

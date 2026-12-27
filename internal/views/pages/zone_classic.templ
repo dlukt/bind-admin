@@ -1,0 +1,133 @@
+package pages
+
+import (
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ ClassicZoneEditor(page layouts.ApplicationPage, data ClassicZoneData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ page.Title() }</h1>
+				if data.editing() {
+					<p class="bind-note"><code>{ data.Zone.ID.Name } · { data.Zone.ID.View } · { data.Zone.ID.Class } · { string(data.Kind) }</code></p>
+				}
+			</div>
+			<a href={ templ.SafeURL(data.returnURL()) } class="bind-link">{ page.Locale.Text("BindDraftBack") }</a>
+		</div>
+		<div class="bind-stack">
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else {
+				if !data.editing() {
+					<form class="bind-filters" action={ layouts.ClassicZoneCreatePath } method="get">
+						<div class="bind-field">
+							<label for="classic-kind">{ page.Locale.Text("BindZoneType") }</label>
+							<select id="classic-kind" name="type">
+								for _, kind := range bind.ClassicZoneTypes() {
+									<option value={ string(kind) } selected?={ data.Kind == kind }>{ string(kind) }</option>
+								}
+							</select>
+						</div>
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+							{ page.Locale.Text("BindClassicChooseType") }
+						}
+					</form>
+				}
+				<form class="bind-panel bind-stack" action={ layouts.DraftPreviewPath } method="post" data-zone-draft-request="preview" data-indicator="_zonePreviewBusy" data-on:submit__prevent={ previewDraftSubmit } data-on:input="$_zoneDraftChanged = true">
+					<input type="hidden" name="csrf" value={ page.CSRF }/>
+					<input type="hidden" name="type" value={ string(data.Kind) }/>
+					if data.editing() {
+						<input type="hidden" name="editor" value={ string(bind.DraftEditClassic) }/>
+						@zoneIdentity(data.Zone.ID)
+					} else {
+						<input type="hidden" name="editor" value={ string(bind.DraftCreateClassic) }/>
+						<div class="bind-fields">
+							if data.rootOnly() {
+								<div class="bind-field">
+									<label for="classic-root-name">{ page.Locale.Text("BindZoneName") }</label>
+									<input id="classic-root-name" name="name" value="." readonly/>
+								</div>
+							} else {
+								@zoneInput(page.Locale, "name", "BindZoneName", true)
+							}
+							<div class="bind-field">
+								<label for="zone-form-view">{ page.Locale.Text("BindZoneViewClass") }</label>
+								<select id="zone-form-view" name="view-class" required>
+									for _, view := range data.Views {
+										<option value={ zoneViewOption(view) }>{ view.Name } · { view.Class }</option>
+									}
+								</select>
+							</div>
+							@zoneInput(page.Locale, "config-path", "BindZoneConfigPath", false)
+						</div>
+					}
+					for _, field := range data.Fields {
+						@classicZoneField(page.Locale, data, field)
+					}
+					@draftPreviewButton(page.Locale, "BindDraftPreviewAction")
+				</form>
+				@draftFeedback(page.Locale)
+				@DraftPreviewResult(page.Locale, DraftPageData{})
+			}
+		</div>
+	}
+}
+
+templ classicZoneField(locale localize.Locale, data ClassicZoneData, field ClassicZoneField) {
+	<div class="bind-field">
+		if !field.Editable {
+			<p class="bind-note">
+				<code>{ field.Name }</code> · { locale.Text("BindClassicKeepSetting") }
+				if data.ConfigurationURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.ConfigurationURL) }>{ locale.Text("BindConfigurationSource") }</a>
+				}
+			</p>
+		} else {
+			<label for={ "classic-" + field.Name }><code>{ field.Name }</code></label>
+			switch  {
+				case field.Name == "forward":
+					<select id="classic-forward" name="forward">
+						<option value="">{ locale.Text("BindClassicDefaultForward") }</option>
+						<option value="first" selected?={ field.Value == "first" }>first</option>
+						<option value="only" selected?={ field.Value == "only" }>only</option>
+					</select>
+				case field.Name == "file":
+					@input.Input(input.Props{
+						ID: "classic-file", Name: "file", Value: field.Value,
+						Attributes: templ.Attributes{"spellcheck": "false", "aria-describedby": "classic-file-help"},
+					})
+					<p id="classic-file-help" class="bind-note">{ locale.Text(data.fileHelp()) }</p>
+				default:
+					<textarea id={ "classic-" + field.Name } name={ field.Name } rows="4" spellcheck="false" aria-describedby={ "classic-" + field.Name + "-help" }>{ field.Value }</textarea>
+					<p id={ "classic-" + field.Name + "-help" } class="bind-note">{ locale.Text("BindClassicHelp." + field.Name) }</p>
+			}
+		}
+	</div>
+}
+
+templ sharedZoneLink(locale localize.Locale, source ZoneRow) {
+	<p class="bind-note">
+		{ locale.Text("BindSharedDataSource") }
+		<a class="bind-link" href={ templ.SafeURL(source.URL) }><code>{ source.ID.View }</code></a>
+	</p>
+}
+
+templ SharedZoneEditor(page layouts.ApplicationPage, zone ZoneRow, source ZoneRow) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<div>
+				<h1>{ page.Title() }</h1>
+				<p class="bind-note"><code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code></p>
+			</div>
+			<a href={ templ.SafeURL(zone.URL) } class="bind-link">{ page.Locale.Text("BindDraftBack") }</a>
+		</div>
+		<div class="bind-panel">
+			@sharedZoneLink(page.Locale, source)
+		</div>
+	}
+}

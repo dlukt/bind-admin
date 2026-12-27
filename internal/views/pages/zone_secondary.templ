@@ -98,7 +98,7 @@ templ zoneTransferConfirmation(locale localize.Locale, zone ZoneRow, action bind
 			@zoneIdentity(zone.ID)
 			<input type="hidden" name="type" value={ zone.Type }/>
 			<p class="bind-note">
-				<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class }</code> · { locale.Text("BindTransferEffect." + string(action)) }
+				<code>{ zone.ID.Name } · { zone.ID.View } · { zone.ID.Class } · { zone.Type }</code> · { locale.Text("BindTransferEffect." + string(action)) }
 			</p>
 			<div>
 				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline}) {

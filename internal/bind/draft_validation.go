@@ -98,7 +98,7 @@ func (b *Instance) validateConfiguration(ctx context.Context, draft *Draft) (res
 	}
 	affected := make(map[ZoneID]bool, len(draft.preview.Zones))
 	for _, zone := range draft.preview.Zones {
-		if zone.Declaration != DraftRemove {
+		if zone.Declaration != DraftRemove && !zone.Declaration.IsClassic() {
 			affected[zone.ID] = true
 		}
 	}

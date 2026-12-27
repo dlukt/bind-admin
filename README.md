@@ -224,6 +224,15 @@ refresh a secondary or retransfer it at the same serial. A successful action
 in the journal records BIND's acceptance of the request. The status log and
 live SOA serial show the observed transfer result for that class and view.
 
+Use **Create another zone type** for Forward, Stub, Static Stub, Hint,
+Redirect, and Mirror declarations. The form supports forwarding endpoints,
+primary servers, static-stub servers, and the zone files applicable to each
+type. Advanced settings remain available in the configuration source editor.
+All six types use the checked configuration draft to apply changes. Stub and
+Mirror zones offer refresh and retransfer. Redirect zones can reload an
+existing masterfile or retransfer data from their primaries. An `in-view`
+zone links to its data source when the account can read both declarations.
+
 ### Configuration checks and DNS diagnostics
 
 Administrators can check the files on disk from **Operations**. The check
@@ -345,6 +354,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test-e2e` | Build and HTTP-smoke the production binary |
 | `make test-bind-browser` | Drive the static-zone workflow and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
+| `make test-bind-classic` | Verify classic zone forms, actions, and shared views with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -377,6 +387,11 @@ Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,
 loaded and copied serials, and transfer results for two views of the same zone.
 Use `make test-bind-secondary BIND_TEST_VARIANT=isc` for the pinned ISC release.
+
+Run `make test-bind-classic` to configure the six classic zone types in
+Chromium, exercise their RNDC actions, and verify forwarding and data shared
+across views. Use `make test-bind-classic BIND_TEST_VARIANT=isc` for the
+pinned ISC release.
 
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 

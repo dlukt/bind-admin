@@ -44,6 +44,7 @@ type DraftZoneObservation struct {
 	DNSSerial    *uint32
 	DNSVerified  bool
 	Secondary    bool
+	Kind         namedzone.ZoneType
 }
 
 // DraftActivationError identifies a failed operation without including raw
@@ -61,16 +62,21 @@ func (e *DraftActivationError) Error() string {
 func (e *DraftActivationError) Unwrap() error { return e.Err }
 
 func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZone) (DraftZoneObservation, error) {
-	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary}
-	kind := namedzone.ZonePrimary
-	if target.Secondary {
-		kind = namedzone.ZoneSecondary
+	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary, Kind: target.Kind}
+	kind := target.Kind
+	if kind == "" {
+		kind = namedzone.ZonePrimary
+		if target.Secondary {
+			kind = namedzone.ZoneSecondary
+		}
 	}
 	status, err := b.ZoneStatus(ctx, Zone{ID: target.ID, Zone: namedzone.Zone{Type: kind}})
 	switch {
 	case err == nil:
 		observation.ControlState = "loaded"
-		observation.LoadedSerial = new(status.Serial)
+		if kind != namedzone.ZoneStaticStub {
+			observation.LoadedSerial = new(status.Serial)
+		}
 	case errors.Is(err, errZoneAbsent):
 		observation.ControlState = "absent"
 	case errors.Is(err, ErrZoneUnloaded):
@@ -167,13 +173,15 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 		case err != nil:
 		case zone.Secondary:
 			err = verifySecondaryControl(observation, zone.After)
+		case zone.Kind != "":
+			err = verifyClassicControl(observation, zone.After)
 		default:
 			err = verifyDraftControl(observation, zone.After)
 		}
 		if err != nil && failure == nil {
 			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
 		}
-		if !zone.Secondary {
+		if !zone.Secondary && zone.Kind == "" {
 			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
 			observation.DNSVerified = err == nil
 			if err != nil && failure == nil {
@@ -190,6 +198,15 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 func verifySecondaryControl(observation DraftZoneObservation, expected *activationZoneImage) error {
 	if expected == nil && observation.ControlState == "absent" ||
 		expected != nil && (observation.ControlState == "loaded" || observation.ControlState == "unloaded") {
+		return nil
+	}
+	return ErrDraftLiveState
+}
+
+func verifyClassicControl(observation DraftZoneObservation, expected *activationZoneImage) error {
+	if expected == nil && observation.ControlState == "absent" ||
+		expected != nil && (observation.ControlState == "loaded" ||
+			expected.AllowUnloaded && observation.ControlState == "unloaded") {
 		return nil
 	}
 	return ErrDraftLiveState

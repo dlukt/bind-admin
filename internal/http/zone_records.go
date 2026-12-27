@@ -123,6 +123,10 @@ func (h *handler) rrsetEditor(w http.ResponseWriter, r *http.Request) {
 	if inventory == nil {
 		return
 	}
+	if zone.InView != nil {
+		h.sharedZoneEditor(w, r, inventory, zone)
+		return
+	}
 	master, err := h.zoneMaster(r, inventory, zone)
 	status := http.StatusOK
 	data := pages.RRsetEditorData{Zone: h.zoneRow(r, zone)}

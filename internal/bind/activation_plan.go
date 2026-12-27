@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dlukt/namedzone"
 	"github.com/miekg/dns"
 )
 
@@ -25,6 +26,7 @@ type draftActivationPlan struct {
 type draftActivationZone struct {
 	ID        ZoneID
 	Secondary bool
+	Kind      namedzone.ZoneType
 	Before    *activationZoneImage
 	After     *activationZoneImage
 	BeforeSOA *activationSOASource
@@ -32,8 +34,9 @@ type draftActivationZone struct {
 }
 
 type activationZoneImage struct {
-	SOA     *dns.SOA
-	Witness *activationRRset
+	SOA           *dns.SOA
+	Witness       *activationRRset
+	AllowUnloaded bool
 }
 
 // Keep position data for the original SOA even when the candidate changes
@@ -75,6 +78,28 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 		delete(guards, path) // BIND owns these files after activation.
 	}
 	for _, change := range draft.preview.Zones {
+		if change.Kind == ZoneInView {
+			continue // The classic zone in the source view is observed separately.
+		}
+		if change.Declaration.IsClassic() {
+			// A hint or forward declaration is installed by reconfig but
+			// has no entry in RNDC's zone status table.
+			if change.Kind == namedzone.ZoneHint || change.Kind == namedzone.ZoneForward {
+				continue
+			}
+			zone := draftActivationZone{ID: change.ID, Kind: change.Kind}
+			zone.Before = classicActivationImage(oldInventory, change)
+			zone.After = classicActivationImage(newInventory, change)
+			zone.Initial, err = b.observeDraftZone(ctx, zone)
+			if err == nil {
+				err = verifyClassicControl(zone.Initial, zone.Before)
+			}
+			if err != nil {
+				return nil, &DraftActivationError{Operation: "read-live-state", Zone: zone.ID, Err: err}
+			}
+			plan.Zones = append(plan.Zones, zone)
+			continue
+		}
 		if _, err := rndcZoneArguments(change.ID); err != nil {
 			return nil, err
 		}
@@ -147,12 +172,25 @@ func (b *Instance) activationInventory(ctx context.Context, inputs *candidateInp
 	return scan.inventory(ctx)
 }
 
+func classicActivationImage(inventory *Inventory, change DraftZone) *activationZoneImage {
+	for _, zone := range inventory.FindZones(change.ID) {
+		if zone.Type == change.Kind {
+			return &activationZoneImage{AllowUnloaded: zone.mayBeUnloaded()}
+		}
+	}
+	return nil
+}
+
 func activationMaster(ctx context.Context, inputs *candidateInputs, inventory *Inventory, id ZoneID, paths map[string]string) (*MasterFile, error) {
 	matches := inventory.FindZones(id)
 	for _, zone := range matches {
 		source := id
 		if zone.InView != nil {
-			source = *zone.InView
+			if origin, ok := inventory.InViewSource(zone); ok && origin.IsStaticPrimary() {
+				source = origin.ID
+			} else {
+				continue
+			}
 		} else if !zone.IsStaticPrimary() {
 			continue
 		}

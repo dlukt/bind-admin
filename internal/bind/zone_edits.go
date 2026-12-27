@@ -75,7 +75,7 @@ func (b *Instance) proposeZoneAdditionFromDisk(ctx context.Context, target ZoneD
 }
 
 func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, target ZoneDeclarationTarget, masterFile string, create bool) (ZoneDeclarationProposal, error) {
-	file, offset, indent, err := b.zoneAdditionSite(inv, target)
+	file, offset, indent, err := b.zoneAdditionSite(inv, target, namedzone.ZonePrimary)
 	if err != nil {
 		return ZoneDeclarationProposal{}, err
 	}
@@ -95,7 +95,7 @@ func (b *Instance) proposeZoneAddition(ctx context.Context, inv *Inventory, targ
 	}, nil
 }
 
-func (b *Instance) zoneAdditionSite(inv *Inventory, target ZoneDeclarationTarget) (*configFile, int, string, error) {
+func (b *Instance) zoneAdditionSite(inv *Inventory, target ZoneDeclarationTarget, kind namedzone.ZoneType) (*configFile, int, string, error) {
 	id := target.ID
 	var view *View
 	for _, candidate := range inv.Views {
@@ -108,7 +108,7 @@ func (b *Instance) zoneAdditionSite(inv *Inventory, target ZoneDeclarationTarget
 		return nil, 0, "", fmt.Errorf("%w: no view with the selected name and class", ErrZoneEditTarget)
 	}
 	for _, existing := range inv.FindZones(id) {
-		if zoneDeclarationGroup(existing.Type) == "" {
+		if zoneDeclarationGroup(existing.Type) == zoneDeclarationGroup(kind) {
 			return nil, 0, "", ErrZoneExists
 		}
 	}

@@ -174,7 +174,7 @@ func draftEffect(locale localize.Locale, declaration bind.DraftDeclaration) stri
 
 func draftRemovesZone(preview *bind.DraftPreview) bool {
 	for _, zone := range preview.Zones {
-		if zone.Declaration == bind.DraftRemove {
+		if zone.Declaration.IsRemoval() {
 			return true
 		}
 	}
