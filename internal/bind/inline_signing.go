@@ -19,7 +19,7 @@ var (
 func inlineSigningPolicies(statements []configStatement) map[string]bool {
 	policies := map[string]bool{"default": true, "insecure": true}
 	for _, stmt := range statements {
-		if stmt.keyword != "dnssec-policy" {
+		if stmt.keyword != dnssecPolicyDirective {
 			continue
 		}
 		name, _, err := blockIdentity(stmt)
@@ -34,7 +34,7 @@ func (zone Zone) configuredInlineSigning(policies map[string]bool) bool {
 	if zone.Type != namedzone.ZonePrimary && zone.Type != namedzone.ZoneSecondary {
 		return false
 	}
-	options, err := zone.EffectiveOptions.single("dnssec-policy")
+	options, err := zone.EffectiveOptions.single(dnssecPolicyDirective)
 	if err != nil || options == nil {
 		return false
 	}

@@ -29,6 +29,7 @@ const (
 	PreviewDraft               Action = "zones.draft.preview"
 	ActivateDraft              Action = "zones.draft.activate"
 	ExportZone                 Action = "zones.export"
+	ExportDS                   Action = "zones.dnssec.export"
 	NotifyZone                 Action = "zones.notify"
 	RefreshZone                Action = "zones.refresh"
 	RetransferZone             Action = "zones.retransfer"
@@ -50,7 +51,7 @@ func Actions() []Action {
 	return []Action{
 		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
 		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, PreviewDraft, ActivateDraft, ExportZone, CheckTransport,
-		NotifyZone, RefreshZone, RetransferZone, ReloadRedirect,
+		ExportDS, NotifyZone, RefreshZone, RetransferZone, ReloadRedirect,
 		PreviewConfigurationDraft, ActivateConfigurationDraft, StartService, StopService, RestartService,
 		CheckConfiguration, Reconfigure, ReloadPrimary, FlushCache, FlushCacheName, FlushCacheTree, QueryDNS,
 	}

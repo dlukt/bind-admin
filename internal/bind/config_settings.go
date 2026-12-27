@@ -78,6 +78,9 @@ var configSettingSpecs = []configSettingSpec{
 	{name: "allow-recursion-on", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
 	{name: "allow-query-cache", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
 	{name: "allow-query-cache-on", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
+	{name: "dnssec-validation", group: "dnssec", format: ConfigChoiceSetting, scopes: globalAndView, choices: []string{"auto", "yes", "no"}},
+	dnssecPolicySpec,
+	trustAnchorsSpec,
 	{name: responsePolicyDirective, group: "response-policy", format: ConfigResponsePolicySetting, scopes: globalAndView},
 	{name: "forward", group: "forwarding", format: ConfigChoiceSetting, scopes: globalAndView, choices: []string{"first", "only"}},
 	{name: "forwarders", group: "forwarding", format: ConfigForwarderSetting, scopes: globalAndView},
@@ -203,6 +206,7 @@ func (b *Instance) ConfigSettings(ctx context.Context) (*ConfigSettings, error) 
 	}
 	settings.addZonePolicyScopes(scan.statements, DefaultView, "IN", globalOptions)
 	settings.addServiceSettings(end)
+	settings.addDNSSECSettings(end)
 	for _, spec := range []configSettingSpec{{name: "acl", format: ConfigACLSetting}, {name: "view", format: ConfigViewSetting}} {
 		row := settings.newSetting(spec, end)
 		settings.Scopes = append(settings.Scopes, ConfigSettingScope{

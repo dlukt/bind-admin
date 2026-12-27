@@ -42,6 +42,9 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+layouts.ZoneDetailPath, h.authorize(endpoint{
 		rule: sectionAccess["/zones"], action: journal.ViewPage,
 	}, h.zoneDetail))
+	mux.HandleFunc("GET "+layouts.ZoneDSExportPath, h.authorize(endpoint{
+		rule: sectionAccess["/zones"], action: journal.ExportDS,
+	}, h.exportZoneDS))
 	h.registerZoneWorkflow(mux)
 	h.registerZoneTransfers(mux)
 	h.registerCatalogZones(mux)

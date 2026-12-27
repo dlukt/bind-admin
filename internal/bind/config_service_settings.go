@@ -37,9 +37,11 @@ func (s *ConfigSettings) addZonePolicyScopes(statements []configStatement, view,
 			rows = append(rows, s.optionSettings(allowTransferSpec, declared, inherited, stmt.close)...)
 			rows = append(rows, s.optionSettings(allowUpdateSpec, declared, inherited, stmt.close)...)
 			rows = append(rows, s.optionSettings(updatePolicySpec, declared, nil, stmt.close)...)
+			rows = append(rows, s.optionSettings(dnssecPolicySpec, declared, inherited, stmt.close)...)
 		case "slave", "secondary":
 			rows = append(rows, s.optionSettings(allowTransferSpec, declared, inherited, stmt.close)...)
 			rows = append(rows, s.optionSettings(updateForwardSpec, declared, inherited, stmt.close)...)
+			rows = append(rows, s.optionSettings(dnssecPolicySpec, declared, inherited, stmt.close)...)
 		case "mirror":
 			rows = append(rows, s.optionSettings(allowTransferSpec, declared, nil, stmt.close)...)
 			rows = append(rows, s.optionSettings(updateForwardSpec, declared, inherited, stmt.close)...)

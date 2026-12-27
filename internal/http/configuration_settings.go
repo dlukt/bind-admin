@@ -105,6 +105,9 @@ func (h *handler) previewConfigurationSetting(w http.ResponseWriter, r *http.Req
 				switch {
 				case (input.Remove && kind == bind.ConfigACLScope) || kind == bind.ConfigNewViewScope || kind == bind.ConfigNewTLSScope:
 					data.BackURL = layouts.ConfigurationSettingsPath
+				case kind == bind.ConfigDNSSECPolicyScope || kind == bind.ConfigTrustAnchorsScope ||
+					settings.Scopes[scope].Settings[index].Name == "trust-anchors":
+					// Adding a repeatable block can move both its row and the insertion row.
 				case !input.Remove && settings.Scopes[scope].Settings[index].Format != bind.ConfigReferenceSetting:
 					data.BackURL = layouts.ConfigurationSettingsURL(scope, index)
 				}

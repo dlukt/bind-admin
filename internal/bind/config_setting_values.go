@@ -50,7 +50,7 @@ func readConfigSetting(spec configSettingSpec, stmt configStatement, http bool) 
 			if !readSettingModifiers(spec.format, stmt.arguments(), &input) {
 				return input, false
 			}
-		} else if spec.format == ConfigLogCategorySetting {
+		} else if spec.format == ConfigLogCategorySetting || spec.format == ConfigDNSSECPolicySetting {
 			if _, ok := configBlockName(stmt); !ok {
 				return input, false
 			}
@@ -177,7 +177,7 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 		default:
 			return "", ErrConfigSettingValue
 		}
-	case ConfigLogCategorySetting:
+	case ConfigLogCategorySetting, ConfigDNSSECPolicySetting:
 		name, err := row.namedSettingOperand(input.Name)
 		if err != nil {
 			return "", err

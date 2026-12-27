@@ -373,6 +373,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test-bind-browser` | Drive static-zone editing, configuration settings and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
 | `make test-bind-classic` | Verify classic zone forms, actions, and shared views with BIND and Chromium on isolated Trixie |
+| `make test-bind-dnssec` | Verify DNSSEC settings, signing status, and DS downloads with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -486,7 +487,21 @@ Chromium, exercise their RNDC actions, and verify forwarding and data shared
 across views. Use `make test-bind-classic BIND_TEST_VARIANT=isc` for the
 pinned ISC release.
 
+Run `make test-bind-dnssec` to validate and apply DNSSEC policies and trust
+anchors in Chromium, observe signing in the configured view, and check DS
+downloads as a reader with an individual zone grant. Use
+`make test-bind-dnssec BIND_TEST_VARIANT=isc` for the pinned ISC release.
+
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
+
+Use the DNSSEC policy scope in **Configuration → Settings** to define a policy
+and assign it under global options, a view, or a primary or secondary zone.
+Configure trust anchors globally or in the relevant view. The installed BIND
+release validates these drafts before reconfiguration. A signed zone’s detail
+page shows BIND’s key and signing state and downloads SHA-256 DS records from
+published delegation keys. The export uses the zone’s configured DNS endpoint
+and checks its authoritative answer against RNDC. Configure `BIND_DNS_TARGETS`
+for named views. BIND retains control of the private keys.
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 

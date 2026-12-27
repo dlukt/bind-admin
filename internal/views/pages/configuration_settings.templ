@@ -258,9 +258,25 @@ templ configurationSettingForm(page layouts.ApplicationPage, data ConfigurationS
 					<p class="bind-note">{ page.Locale.Text("BindSettingTLSReferenceHelp") }</p>
 				}
 			case bind.ConfigStringSetting:
-				@settingTextInput(page.Locale, "value", "BindValue", row.Value.Value, true)
+				if row.Name == "dnssec-policy" {
+					@settingTextInput(page.Locale, "value", "BindDNSSECPolicyName", row.Value.Value, true)
+					<p class="bind-note">{ page.Locale.Text("BindDNSSECPolicyAssignmentHelp") }</p>
+				} else {
+					@settingTextInput(page.Locale, "value", "BindValue", row.Value.Value, true)
+				}
+			case bind.ConfigDNSSECPolicySetting:
+				if !row.Configured {
+					@settingTextInput(page.Locale, "name", "BindDNSSECPolicyName", "", true)
+				}
+				@settingEntries(page.Locale, "BindDNSSECPolicyDirectives", "BindDNSSECPolicyDirectivesHelp", row.Value.Entries)
+				<p class="bind-note"><code>keys &#123; csk lifetime unlimited algorithm ecdsap256sha256; &#125;;</code></p>
 			case bind.ConfigListSetting:
-				@settingEntries(page.Locale, "BindSettingTLSProtocols", "BindSettingTLSProtocolsHelp", row.Value.Entries)
+				if row.Name == "trust-anchors" {
+					@settingEntries(page.Locale, "BindTrustAnchorEntries", "BindTrustAnchorEntriesHelp", row.Value.Entries)
+					<p class="bind-note"><code>"name." static-ds key-tag algorithm digest-type "digest";</code></p>
+				} else {
+					@settingEntries(page.Locale, "BindSettingTLSProtocols", "BindSettingTLSProtocolsHelp", row.Value.Entries)
+				}
 		}
 		if row.Configured && row.Name != "algorithm" {
 			<label class="bind-note"><input type="checkbox" name="remove" value="yes"/> { page.Locale.Text("BindSettingRemove") }</label>

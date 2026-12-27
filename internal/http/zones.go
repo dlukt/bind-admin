@@ -212,6 +212,9 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 	default:
 		data.StatusProblem = bindProblemMessage(err, "BindZoneStatusUnavailable")
 	}
+	if err == nil {
+		data.DNSSEC = h.zoneDNSSECData(r, zone, live, runtime)
+	}
 	if h.canOperateZone(r, zone.ID) {
 		actions, err := h.bind.ZoneTransferActions(r.Context(), zone, err)
 		data.TransferActions = actions

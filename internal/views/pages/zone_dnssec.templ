@@ -1,0 +1,94 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/internal/localize"
+)
+
+templ zoneDNSSEC(locale localize.Locale, data ZoneDNSSECData) {
+	<section class="bind-panel bind-stack" aria-labelledby="zone-dnssec-title">
+		<div class="bind-panel-heading">
+			<h2 id="zone-dnssec-title">DNSSEC</h2>
+			if data.ExportURL != "" {
+				<a id="zone-ds-export" class="bind-link" href={ templ.SafeURL(data.ExportURL) }>{ locale.Text("BindDNSSECExport") }</a>
+			}
+		</div>
+		if data.PolicyProblem == "BindDNSSECNoPolicy" {
+			<p class="bind-note">{ locale.Text(data.PolicyProblem) }</p>
+		} else if data.PolicyProblem != "" {
+			@bindIssue(locale, BindProblem{Message: data.PolicyProblem})
+		} else {
+			<dl class="bind-facts">
+				<div>
+					<dt>{ locale.Text("BindDNSSECActivePolicy") }</dt>
+					<dd><code>{ data.PolicyStatus.Policy }</code></dd>
+				</div>
+			</dl>
+			if len(data.PolicyStatus.Keys) == 0 {
+				<p class="bind-note">{ locale.Text("BindDNSSECNoKeys") }</p>
+			} else {
+				<div class="bind-table-region" tabindex="0" role="region" aria-label={ locale.Text("BindDNSSECKeys") }>
+					<table class="bind-table" aria-label={ locale.Text("BindDNSSECKeys") }>
+						<thead>
+							<tr>
+								<th scope="col">{ locale.Text("BindDNSSECKeyTag") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECAlgorithm") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECKeyRole") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECPublished") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECKeySigning") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECZoneSigning") }</th>
+								<th scope="col">{ locale.Text("BindDNSSECParentDS") }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, key := range data.PolicyStatus.Keys {
+								<tr>
+									<th scope="row"><code>{ strconv.FormatUint(uint64(key.Tag), 10) }</code></th>
+									<td><code>{ key.Algorithm }</code></td>
+									<td><code>{ key.Role }</code></td>
+									<td>@dnssecKeyFlag(locale, key.Published)</td>
+									<td>@dnssecKeyFlag(locale, key.KeySigning)</td>
+									<td>@dnssecKeyFlag(locale, key.ZoneSigning)</td>
+									<td>
+										if key.DSState != "" {
+											{ locale.Text("BindDNSSECDSState." + key.DSState) }
+										} else {
+											{ locale.Text("BindDNSSECNotReported") }
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		}
+		if data.SigningProblem != "" {
+			@bindIssue(locale, BindProblem{Message: data.SigningProblem})
+		} else if len(data.Signing) != 0 {
+			<dl class="bind-facts">
+				<div>
+					<dt>{ locale.Text("BindDNSSECSigningRecords") }</dt>
+					<dd>
+						<ul>
+							for _, record := range data.Signing {
+								<li>{ locale.Text("BindDNSSECSigning." + record.State) } <code>{ record.Target }</code></li>
+							}
+						</ul>
+					</dd>
+				</div>
+			</dl>
+		} else {
+			<p class="bind-note">{ locale.Text("BindDNSSECNoSigningRecords") }</p>
+		}
+	</section>
+}
+
+templ dnssecKeyFlag(locale localize.Locale, value *bool) {
+	if value == nil {
+		{ locale.Text("BindDNSSECNotReported") }
+	} else {
+		{ boolLabel(locale, *value) }
+	}
+}

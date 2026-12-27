@@ -109,6 +109,7 @@ type ZoneDetailsData struct {
 	InView           ZoneRow
 	Status           bind.ZoneStatus
 	StatusProblem    string
+	DNSSEC           *ZoneDNSSECData
 	MasterFile       string
 	MasterProblem    string
 	InlineSource     bool
@@ -125,6 +126,14 @@ type ZoneDetailsData struct {
 	TransferActions  []bind.ZoneTransferAction
 	TransferProblem  string
 	CSRF             string
+}
+
+type ZoneDNSSECData struct {
+	PolicyStatus   bind.DNSSECPolicyStatus
+	PolicyProblem  string
+	Signing        []bind.DNSSECSigningRecord
+	SigningProblem string
+	ExportURL      string
 }
 
 func sourceLocation(source bind.Source) string {
