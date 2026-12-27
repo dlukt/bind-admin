@@ -55,18 +55,23 @@ func (b *Instance) ExportDS(ctx context.Context, inventory *Inventory, zone Zone
 	if err != nil {
 		return nil, err
 	}
+	records, err := deriveDS(keys)
+	if err != nil {
+		return nil, err
+	}
 	// Policy-managed zones can have the same SOA serial in multiple views.
-	// Correlate the DNSKEY answer with a published key in the RNDC view.
-	if status.KeyMode == "automatic" && len(keys) != 0 {
+	// Match each delegation key against the selected RNDC view even when
+	// multiple views share some published keys.
+	if status.KeyMode == "automatic" {
 		policy, err := b.DNSSECKeyStatus(ctx, zone)
 		if err != nil {
 			return nil, err
 		}
-		if !hasObservedDNSKEY(policy.Keys, keys) {
+		if !matchesPublishedDelegationKeys(policy.Keys, records) {
 			return nil, ErrDraftDNSAnswer
 		}
 	}
-	return deriveDS(keys)
+	return records, nil
 }
 
 func authoritativeApex(ctx context.Context, target DNSViewTarget, id ZoneID, class, rrtype uint16) ([]dns.RR, error) {
@@ -80,17 +85,16 @@ func authoritativeApex(ctx context.Context, target DNSViewTarget, id ZoneID, cla
 	return matchingAnswer(answer, id.Name, class, rrtype), nil
 }
 
-func hasObservedDNSKEY(observed []DNSSECKeyState, keys []dns.RR) bool {
-	for _, rr := range keys {
-		key := rr.(*dns.DNSKEY)
-		tag := key.KeyTag()
-		if slices.ContainsFunc(observed, func(state DNSSECKeyState) bool {
-			return state.Published != nil && *state.Published && state.Tag == tag && key.Algorithm == state.algorithmID()
+func matchesPublishedDelegationKeys(observed []DNSSECKeyState, records []dns.DS) bool {
+	for _, record := range records {
+		if !slices.ContainsFunc(observed, func(state DNSSECKeyState) bool {
+			return state.Published != nil && *state.Published &&
+				state.Tag == record.KeyTag && state.algorithmID() == record.Algorithm
 		}) {
-			return true
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func deriveDS(keys []dns.RR) ([]dns.DS, error) {

@@ -96,3 +96,25 @@ func TestDNSSECDeriveDS(t *testing.T) {
 		t.Errorf("unexpected DS export: %+v", ds)
 	}
 }
+
+func TestDNSSECExportMatchesAllPublishedDelegationKeys(t *testing.T) {
+	observed := []DNSSECKeyState{
+		{Tag: 4000, Algorithm: "ECDSAP256SHA256", Role: "ZSK", Published: new(true)},
+		{Tag: 4001, Algorithm: "ECDSAP256SHA256", Role: "KSK", Published: new(true)},
+		{Tag: 4002, Algorithm: "ED25519", Role: "KSK", Published: new(true)},
+		{Tag: 4003, Algorithm: "ECDSAP256SHA256", Role: "KSK", Published: new(false)},
+	}
+	known := dns.DS{KeyTag: 4001, Algorithm: dns.ECDSAP256SHA256}
+	if !matchesPublishedDelegationKeys(observed, []dns.DS{known, {KeyTag: 4002, Algorithm: dns.ED25519}}) {
+		t.Fatal("two published delegation keys were rejected")
+	}
+	for _, record := range []dns.DS{
+		{KeyTag: 6001, Algorithm: dns.ECDSAP256SHA256}, // A delegation key in a different view using the shared ZSK.
+		{KeyTag: 4001, Algorithm: dns.ED25519},         // Key tags are scoped to their algorithm.
+		{KeyTag: 4003, Algorithm: dns.ECDSAP256SHA256}, // BIND has not published the key.
+	} {
+		if matchesPublishedDelegationKeys(observed, []dns.DS{known, record}) {
+			t.Errorf("export accepted an unconfirmed delegation key %d/%d", record.KeyTag, record.Algorithm)
+		}
+	}
+}
