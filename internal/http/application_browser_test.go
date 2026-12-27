@@ -141,6 +141,10 @@ func TestApplicationLayoutBrowser(t *testing.T) {
 	call("Network.setExtraHTTPHeaders", map[string]any{"headers": map[string]string{"Accept-Language": "en"}})
 	call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `
 		window.layoutCSPViolations = [];
+		window.layoutDatastarReady = false;
+		document.addEventListener("datastar-ready", () => {
+			window.layoutDatastarReady = true;
+		}, {once: true});
 		document.addEventListener("securitypolicyviolation", event => {
 			window.layoutCSPViolations.push(event.violatedDirective + ": " + event.blockedURI);
 		});

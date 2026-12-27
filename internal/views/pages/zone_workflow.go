@@ -27,6 +27,7 @@ type DraftPageData struct {
 	ZoneURL       string
 	TransactionID string
 	Activation    *bind.DraftActivation
+	DNSUpdate     *bind.DraftDNSUpdateResult
 	Failure       *bind.DraftActivationError
 }
 
@@ -61,18 +62,21 @@ type ZoneRecordsData struct {
 	PrevURL    string
 	NextURL    string
 	Secondary  bool
+	Dynamic    bool
 	CopySerial *uint32
 }
 
 type RRsetRow struct {
 	bind.RRsetKey
-	TTL   uint32
-	RData []string
+	TTL      uint32
+	RData    []string
+	ReadOnly bool
 }
 
 type RRsetEditorData struct {
 	Zone      ZoneRow
 	Rows      []RRsetRow
+	Dynamic   bool
 	Problem   BindProblem
 	SourceURL string
 }

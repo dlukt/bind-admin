@@ -70,10 +70,11 @@ const (
 	InvalidInput    Result = "invalid_input"
 	InvalidLogin    Result = "invalid_credentials"
 	Failed          Result = "failed"
+	Unconfirmed     Result = "unconfirmed"
 )
 
 func Results() []Result {
-	return []Result{Succeeded, Unauthenticated, Forbidden, InvalidCSRF, InvalidInput, InvalidLogin, Failed}
+	return []Result{Succeeded, Unauthenticated, Forbidden, InvalidCSRF, InvalidInput, InvalidLogin, Failed, Unconfirmed}
 }
 
 func (r Result) Valid() bool {

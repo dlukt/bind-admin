@@ -63,7 +63,7 @@ func (h *handler) reviewDraft(
 		}
 		preview := draft.Preview()
 		data.Preview = &preview
-		if len(preview.Files) > 0 {
+		if preview.HasChanges() {
 			preview.Validation, err = h.bind.ValidateDraft(r.Context(), draft)
 			h.filterDraftDiagnostics(r, preview.Validation)
 			if err != nil {
@@ -202,6 +202,15 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{errMasterHost, "BindZoneMasterHostInvalid"},
 		{errMasterAddress, "BindZoneMasterAddressInvalid"},
 		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},
+		{bind.ErrDynamicDraft, "BindDynamicDraft"},
+		{bind.ErrNotDynamicPrimary, "BindDynamicTarget"},
+		{bind.ErrDynamicKey, "BindDynamicKey"},
+		{bind.ErrDynamicKeyScope, "BindDynamicKeyScope"},
+		{bind.ErrDynamicTransfer, "BindDynamicTransfer"},
+		{bind.ErrDynamicView, "BindDynamicView"},
+		{bind.ErrDynamicRecord, "BindDynamicRecord"},
+		{bind.ErrDynamicRejected, "BindDynamicRejected"},
+		{bind.ErrDynamicUnconfirmed, "BindDynamicUnconfirmed"},
 		{bind.ErrFileTransactionPending, "BindDraftPendingRecovery"},
 		{bind.ErrMasterSourceStale, "BindMasterSourceStale"},
 		{bind.ErrDraftConflict, "BindDraftConflict"},

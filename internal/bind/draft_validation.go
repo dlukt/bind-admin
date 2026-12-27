@@ -30,18 +30,23 @@ type DraftDiagnostic struct {
 
 var errCandidateIncludePattern = errors.New("configuration include patterns cannot be staged")
 
-// Passed requires both configuration checks and every targeted zone check
-// that ran. A staging or process error must also be handled by the caller.
+// Passed requires both primary checks and every additional check that ran.
+// A file draft checks configuration syntax and loading. A dynamic draft
+// checks the live transfer and the proposed DNS UPDATE.
 func (v DraftValidation) Passed() bool {
 	return len(v.Checks) >= 2 && !slices.ContainsFunc(v.Checks, func(check DraftCheck) bool { return !check.Passed })
 }
 
-// ValidateDraft checks proposed bytes without replacing live files. It keeps
-// the checker's initial and effective working directories and substitutes
-// private copies at the resolved include and masterfile operands.
+// ValidateDraft checks a draft without publishing it. File checks use
+// private copies at the resolved include and masterfile operands. Dynamic
+// checks use the live records and the prepared DNS UPDATE request.
 func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (DraftValidation, error) {
 	if draft == nil {
 		return DraftValidation{}, ErrDraftChange
+	}
+	if draft.dnsUpdate != nil {
+		_, validation, err := b.prepareDynamicUpdate(ctx, draft)
+		return validation, err
 	}
 	if len(draft.files) == 0 {
 		return DraftValidation{}, nil

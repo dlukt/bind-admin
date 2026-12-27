@@ -138,6 +138,7 @@ for the service user and private permissions, such as mode `0700`.
 | `BIND_RNDC_KEY` | Installed `rndc` default | Fallback key file for `rndc` when it runs without a configuration file. |
 | `BIND_RNDC_SERVER`, `BIND_RNDC_PORT` | Installed `rndc` defaults | Optional control host or IP address and port. |
 | `BIND_DNS_TARGETS` | `127.0.0.1:53` for the implicit IN view | JSON list of DNS verification destinations and optional client addresses per view and class. |
+| `BIND_DNS_UPDATE_KEYS` | | JSON list of TSIG key names authorized for individual dynamic zones by view and class. |
 | `BIND_STATUS_LOG` | | Optional absolute path to a BIND text log inside a readable root. |
 | `BIND_UNIT` | `named.service` | Configured systemd service unit. |
 
@@ -412,15 +413,43 @@ mask key material and TLS credential paths.
 The BIND adapter offers server-side projections for later operations.
 `Inventory.FindZones` and `Zone.EffectiveOptions` give the effective
 `allow-update`, `update-policy` and transfer options in the selected view.
-`configTSIGDeclarations` locates TSIG identity, algorithm and secret operands
-within a parsed top-level or view block. A DNS UPDATE caller must select an
-operator-authorized key for the target zone and keep the secret inside the
-adapter. `Instance.ConfiguredLogFiles` lists approved file destinations
-with their declaration positions. Reopen files with `Instance.OpenRead`
+`Instance.ConfiguredLogFiles` lists approved file destinations with their
+declaration positions. Reopen files with `Instance.OpenRead`
 to apply the read grant again. `Instance.StatisticsListeners` gives the
 configured listen address, port and declaration. A statistics reader must
 use an approved local endpoint, including when a listener has a wildcard
 address.
+
+### Dynamic Primary RRsets
+
+Assign a TSIG key to each dynamic Primary you want to edit. The service uses
+the zone's `BIND_DNS_TARGETS` address, port and optional client address for
+both signed TCP requests. Check that the signed route reaches the intended
+view. The view and class default to `_default` and `IN`.
+
+```sh
+export BIND_DNS_UPDATE_KEYS='[
+  {"view":"internal","class":"IN","zone":"example.test.","key":"bind-admin-internal"}
+]'
+```
+
+Attach the key declaration from a protected file in `BIND_READ_ROOTS`. Use a
+TSIG HMAC SHA algorithm supported by the adapter. When the same zone and class
+are served independently by multiple views, use a unique key declared
+exclusively inside the target view. Grant that key AXFR in the selected zone
+so BIND Admin can read its full active RRsets, including delegations and
+wildcards. Grant only the intended record updates through BIND's policy.
+
+```conf
+allow-transfer { key "bind-admin-internal"; };
+update-policy { grant "bind-admin-internal" zonesub A AAAA CNAME MX TXT; };
+```
+
+The existing editor previews one dynamic zone per draft and checks the active
+RRsets before submitting a single DNS UPDATE. BIND manages the SOA serial
+and journal. The result is checked against a fresh signed transfer and RNDC
+status in the selected view. If the result is unconfirmed after a lost reply,
+open the zone and check its live RRsets before submitting another draft.
 
 ## BIND integration smoke test
 
@@ -433,9 +462,9 @@ make test-bind BIND_TEST_VARIANT=isc
 
 Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and RNDC on `127.0.0.1:19530`. A temporary filesystem holds the working files and the per-run RNDC key.
 
-The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
+The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory. A separate instance on the container loopback exercises dynamic RRset changes, view selection, competing updates, policy refusal and an unconfirmed reply timeout.
 
-Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP.
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP. The dynamic-zone workflow also checks the signed update preview, CSRF, live DNS verification and the read-only editor state for granted readers.
 
 Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,
