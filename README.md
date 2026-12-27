@@ -1,11 +1,16 @@
 # BIND Admin
 
-BIND Admin is a server-rendered web UI for BIND 9. Sign in to view the
-configuration, zones, and operations available to your account. The account menu
-sets the browser language and color scheme and provides sign-out.
+BIND Admin is a self-hosted web UI for BIND 9. Inspect server configuration and
+views, edit DNS zones through drafts that BIND validates, and check live DNS
+responses and DNSSEC status.
+
+[Quick start](#quick-start) · [Walkthrough](#walkthrough)
+
 [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
 [Debian 13 installation and operations guide](docs/debian-installation.md) · [Release acceptance matrix](docs/release-acceptance.md)
+
+![BIND Admin overview showing a running BIND server and zone transfer counters](docs/screenshots/overview.png)
 
 ## Quick start
 
@@ -18,6 +23,7 @@ make dev
 ```
 
 Sign in at [the local home page](http://127.0.0.1:8080/) or check `/healthz` for `ok`.
+The account menu sets the browser language and color scheme and provides sign-out.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -35,6 +41,43 @@ host can use the default loopback listener.
 BASE_URL=https://bind-admin.example.com BIND_ADMIN_TRUSTED_PROXY=127.0.0.1 ./bin/server
 ```
 
+## Walkthrough
+
+This walkthrough uses an isolated BIND 9 instance with sample zones and views.
+It changes the A record for `www.example.test.` from `192.0.2.10` to
+`192.0.2.42` in the `internal` view.
+
+### 1. Find the right zone
+
+In **Zones**, open `example.test.` in the `internal` view. The inventory lists
+each zone declaration by view and class, including the `shared` view's `in-view`
+reference.
+
+![Zones inventory showing example.test. in the internal, shared, and public views](docs/screenshots/zones.png)
+
+### 2. Review and activate a record change
+
+Select the `www.example.test.` A record set, choose **Add or edit RRsets**, and
+enter `192.0.2.42` as the IPv4 address. Choose **Preview changes** to see BIND's
+validation results, the affected views, the proposed SOA serial, and the zone
+file diff. Choose **Apply and activate** after reviewing the change.
+
+![Draft preview showing successful validation and the proposed A record change](docs/screenshots/change-preview.png)
+
+### 3. Verify the DNS answer
+
+In **Operations**, use **DNS diagnostics** to query `www.example.test` for type
+`A` in the `internal` view. The authoritative response confirms that BIND is
+serving `192.0.2.42`.
+
+![Operations in dark mode showing the authoritative DNS answer 192.0.2.42 for www.example.test.](docs/screenshots/operations.png)
+
+### 4. Review the change history
+
+Open **Change history** to see the draft preview, activation, and DNS lookup.
+Filter by actor, target, action, result, or UTC date.
+
+![Change history showing successful draft preview, activation, and DNS lookup events](docs/screenshots/change-history.png)
 
 ## Local accounts
 
