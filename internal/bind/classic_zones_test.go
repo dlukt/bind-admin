@@ -145,3 +145,24 @@ func TestClassicZoneDraftGuardsHintInputs(t *testing.T) {
 		t.Fatalf("applying after a hint include changed returned %v", err)
 	}
 }
+
+func TestClassicZoneRemovesExistingNonRootHint(t *testing.T) {
+	cfg := writableConfig(t)
+	writeFile(t, cfg.MainConfig, "zone \"old.test\" { type hint; file \"unused.hints\"; };\n")
+	b := openInstance(t, cfg)
+	change := DraftChange{
+		Zone: ZoneID{View: DefaultView, Class: "IN", Name: "old.test."}, Declaration: DraftRemoveClassic,
+		Classic: &ClassicZoneChange{Type: namedzone.ZoneHint},
+	}
+	draft, err := b.ProposeDraft(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := draft.CandidateFiles(); len(files) != 1 || files[0].After != "\n" {
+		t.Fatalf("unexpected removal of ignored hint: %+v", files)
+	}
+	change.Declaration = DraftCreateClassic
+	if _, err := b.ProposeDraft(t.Context(), change); !errors.Is(err, ErrZoneEditTarget) {
+		t.Fatalf("creating a non-root hint returned %v", err)
+	}
+}

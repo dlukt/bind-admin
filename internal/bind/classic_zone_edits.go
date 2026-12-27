@@ -12,7 +12,10 @@ import (
 
 func (d *draftBuilder) planClassicZone(ctx context.Context, plan *draftZonePlan) error {
 	kind := plan.Classic.Type
-	if (kind == namedzone.ZoneHint || kind == namedzone.ZoneRedirect) && plan.Zone.Name != "." {
+	// BIND ignores existing non-root hints. Keep those declarations
+	// editable and removable while creating new hints only at the root.
+	if plan.Zone.Name != "." && (kind == namedzone.ZoneRedirect ||
+		kind == namedzone.ZoneHint && plan.Declaration == DraftCreateClassic) {
 		return ErrZoneEditTarget
 	}
 	zone := Zone{Zone: namedzone.Zone{Type: kind}}
