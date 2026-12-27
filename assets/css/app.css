@@ -606,8 +606,14 @@ html:has(#application-no-script) .application-script-control {
   gap: 1rem;
 }
 
-.bind-draft .bind-panel {
+.bind-draft .bind-panel,
+#bind-operation-result,
+.bind-dns-records {
   min-width: 0;
+}
+
+#bind-operation-result:empty {
+  display: none;
 }
 
 .bind-draft h3 {

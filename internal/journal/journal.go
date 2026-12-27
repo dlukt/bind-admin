@@ -36,6 +36,13 @@ const (
 	StartService               Action = "service.start"
 	StopService                Action = "service.stop"
 	RestartService             Action = "service.restart"
+	CheckConfiguration         Action = "configuration.check"
+	Reconfigure                Action = "service.reconfigure"
+	ReloadPrimary              Action = "zones.reload"
+	FlushCache                 Action = "cache.flush"
+	FlushCacheName             Action = "cache.flushname"
+	FlushCacheTree             Action = "cache.flushtree"
+	QueryDNS                   Action = "dns.query"
 )
 
 func Actions() []Action {
@@ -44,6 +51,7 @@ func Actions() []Action {
 		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, PreviewDraft, ActivateDraft, ExportZone, CheckTransport,
 		NotifyZone, RefreshZone, RetransferZone,
 		PreviewConfigurationDraft, ActivateConfigurationDraft, StartService, StopService, RestartService,
+		CheckConfiguration, Reconfigure, ReloadPrimary, FlushCache, FlushCacheName, FlushCacheTree, QueryDNS,
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/dlukt/bind-admin/internal/views/pages"
 )
 
-func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page layouts.ApplicationPage, status int) {
+func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page layouts.ApplicationPage, status int, result pages.OperationResult) {
 	data := pages.ServiceData{
 		VersionProblem: "BindVersionUnavailable",
 		StatusProblem:  "OperationsUnavailable",
@@ -25,6 +25,9 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 		var tasks sync.WaitGroup
 		if page.Section.Path == layouts.OperationsPath {
 			canOperate := h.grants.Allows(requestIdentity(r).user, access.Rule{Permission: access.Operate, Object: h.systemdTarget()})
+			if canOperate {
+				tasks.Go(func() { data.Operations = h.operationsData(r, result) })
+			}
 			tasks.Go(func() {
 				observed := h.bind.SystemdStatus(r.Context(), canOperate)
 				data.Systemd = &observed
@@ -52,6 +55,9 @@ func (h *handler) renderService(w http.ResponseWriter, r *http.Request, page lay
 		data.LogProblem = "BindLogNotConfigured"
 		if page.Section.Path == layouts.OperationsPath {
 			data.Systemd = &bind.SystemdStatus{Problem: bind.SystemdUnavailable}
+			if h.grants.Allows(requestIdentity(r).user, access.Rule{Permission: access.Operate, Object: h.systemdTarget()}) {
+				data.Operations = h.operationsData(r, result)
+			}
 		}
 	}
 	h.bindResponse(w, r, page, status, page.Section.Path, datastar.Element{

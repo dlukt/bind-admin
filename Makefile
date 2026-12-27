@@ -61,7 +61,7 @@ test-bind:
 		--mount "type=bind,source=$$scratch/bind.test,target=/opt/bind-test/bind.test,readonly" \
 		--env "BIND_TEST_VARIANT=$(BIND_TEST_VARIANT)" "bind-admin-bind-test:$(BIND_TEST_VARIANT)"
 
-# Drive the authenticated zone editor in Chromium against the Trixie fixture.
+# Drive the zone editor and operations in Chromium against the Trixie fixture.
 test-bind-browser: generate
 	docker build --build-arg BIND_VARIANT=trixie-browser -t bind-admin-bind-test:trixie-browser tests/bind
 	@set -e; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
@@ -70,7 +70,7 @@ test-bind-browser: generate
 		--cap-drop ALL --security-opt no-new-privileges \
 		--mount "type=bind,source=$$scratch/browser.test,target=/opt/bind-test/browser.test,readonly" \
 		bind-admin-bind-test:trixie-browser /opt/bind-test/smoke.sh \
-		/opt/bind-test/browser.test -test.run '^TestZoneWorkflowBrowser$$' -test.v
+		/opt/bind-test/browser.test -test.run '^Test(Operations|ZoneWorkflow)Browser$$' -test.v
 
 # Use a separate image tag so both BIND browser fixtures can run concurrently.
 test-bind-secondary: generate

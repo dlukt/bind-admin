@@ -33,6 +33,7 @@ type ServiceData struct {
 	LogProblem     string
 	LoadErrors     []LoadErrorRow
 	Systemd        *bind.SystemdStatus
+	Operations     *OperationsData
 }
 
 type LoadErrorRow struct {

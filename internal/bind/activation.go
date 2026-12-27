@@ -83,19 +83,12 @@ func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZ
 
 func (b *Instance) runDraftActivation(ctx context.Context, reconfigure bool, reload []ZoneID, zones []draftActivationZone) ([]DraftZoneObservation, error) {
 	if reconfigure {
-		if _, err := b.runRNDC(ctx, "reconfig"); err != nil {
-			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
-		}
-		if err := b.waitReconfigure(ctx, true); err != nil {
+		if err := b.reconfigure(ctx); err != nil {
 			return nil, &DraftActivationError{Operation: "reconfig", Err: err}
 		}
 	}
 	for _, id := range reload {
-		args, err := rndcZoneArguments(id)
-		if err == nil {
-			_, err = b.runRNDC(ctx, append([]string{"reload"}, args...)...)
-		}
-		if err != nil {
+		if err := b.reloadZone(ctx, id); err != nil {
 			return nil, &DraftActivationError{Operation: "reload", Zone: id, Err: err}
 		}
 	}
@@ -116,6 +109,22 @@ func (b *Instance) runDraftActivation(ctx context.Context, reconfigure bool, rel
 		}
 		previous, previousErr = observations, err
 	}
+}
+
+func (b *Instance) reconfigure(ctx context.Context) error {
+	if _, err := b.runRNDC(ctx, "reconfig"); err != nil {
+		return err
+	}
+	return b.waitReconfigure(ctx, true)
+}
+
+func (b *Instance) reloadZone(ctx context.Context, id ZoneID) error {
+	args, err := rndcZoneArguments(id)
+	if err != nil {
+		return err
+	}
+	_, err = b.runRNDC(ctx, append([]string{"reload"}, args...)...)
+	return err
 }
 
 func (b *Instance) waitReconfigure(ctx context.Context, checkFailure bool) error {

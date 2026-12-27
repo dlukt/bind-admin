@@ -1,0 +1,249 @@
+package pages
+
+import (
+	"strings"
+
+	"github.com/dlukt/bind-admin/components/button"
+	"github.com/dlukt/bind-admin/components/input"
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ operationsPanel(locale localize.Locale, data OperationsData, csrf string) {
+	@OperationResultPanel(locale, data.Result)
+	if data.Unit == "" {
+		@bindIssue(locale, data.TargetProblem)
+	} else {
+		<p
+			class="bind-note bind-navigation-status"
+			role="status"
+			data-signals:_bind-operation-busy="false"
+			data-signals:_bind-operation-failed="false"
+			data-pending={ locale.Text("BindOperationPending") }
+			data-failed={ locale.Text("BindUpdateFailed") }
+			data-on:datastar-fetch={ operationFeedbackEvent }
+		></p>
+		<section class="bind-panel bind-stack" aria-labelledby="bind-operation-configuration">
+			<h2 id="bind-operation-configuration">{ locale.Text("BindOperationConfiguration") }</h2>
+			@operationForm(layouts.ConfigurationCheckPath, csrf) {
+				@operationButton(locale, "BindOperationCheck")
+			}
+			<details>
+				<summary class="bind-link cursor-pointer">{ locale.Text("BindOperationReconfigure") }</summary>
+				@operationForm(layouts.ReconfigurePath, csrf) {
+					<p class="bind-note"><code>{ data.Unit }</code> · { locale.Text("BindOperationReconfigureEffect") }</p>
+					@operationButton(locale, "BindOperationReconfigureConfirm")
+				}
+			</details>
+			if data.TargetProblem.Message != "" {
+				@bindIssue(locale, data.TargetProblem)
+			} else if len(data.Targets.ReloadZones) == 0 {
+				<p class="bind-note">{ locale.Text("BindOperationReloadStatic") }</p>
+			} else {
+				<details>
+					<summary class="bind-link cursor-pointer">{ locale.Text("BindOperationReload") }</summary>
+					@operationForm(layouts.ReloadZonePath, csrf) {
+						<label class="bind-field">
+							{ locale.Text("BindOperationZone") }
+							<select name="zone" required>
+								@operationChoose(locale)
+								for _, zone := range data.Targets.ReloadZones {
+									<option value={ zone.GrantID() }>{ zone.Name } · { zone.View } · { zone.Class }</option>
+								}
+							</select>
+						</label>
+						<p class="bind-note">{ locale.Text("BindOperationReloadEffect") }</p>
+						@operationButton(locale, "BindOperationReloadConfirm")
+					}
+				</details>
+			}
+		</section>
+		<section class="bind-panel bind-stack" aria-labelledby="bind-operation-cache">
+			<h2 id="bind-operation-cache">{ locale.Text("BindOperationCache") }</h2>
+			if len(data.CacheActions) == 0 {
+				<p class="bind-note">{ locale.Text("BindOperationCacheUnavailable") }</p>
+			} else if len(data.Targets.CacheViews) == 0 {
+				<p class="bind-note">{ locale.Text("BindOperationCacheView") }</p>
+			} else {
+				<p class="bind-note">{ locale.Text("BindOperationCacheShared") }</p>
+				for _, action := range data.CacheActions {
+					@cacheOperation(locale, action, data.Targets.CacheViews, csrf)
+				}
+			}
+		</section>
+		<section class="bind-panel bind-stack" aria-labelledby="bind-operation-dns">
+			<h2 id="bind-operation-dns">{ locale.Text("BindOperationDNS") }</h2>
+			if len(data.Targets.DNS) == 0 {
+				<p class="bind-note">{ locale.Text("BindOperationDNSTarget") }</p>
+			} else {
+				@dnsOperation(locale, data.Targets.DNS, csrf)
+			}
+		</section>
+	}
+}
+
+templ cacheOperation(locale localize.Locale, action bind.CacheAction, views []string, csrf string) {
+	<details>
+		<summary class="bind-link cursor-pointer">{ locale.Text("BindOperationCache." + string(action)) }</summary>
+		@operationForm(layouts.CacheControlPath+string(action), csrf) {
+			<div class="bind-fields">
+				<label class="bind-field">
+					{ locale.Text("BindView") }
+					<select name="view" required>
+						@operationChoose(locale)
+						for _, view := range views {
+							<option value={ view }>{ view }</option>
+						}
+					</select>
+				</label>
+				if action != bind.FlushCache {
+					<label class="bind-field">
+						{ locale.Text("BindOperationDNSName") }
+						@input.Input(input.Props{Name: "name", Attributes: templ.Attributes{"required": true, "maxlength": "1024", "spellcheck": "false"}})
+					</label>
+				}
+			</div>
+			@operationButton(locale, "BindOperationCache."+string(action))
+		}
+	</details>
+}
+
+templ dnsOperation(locale localize.Locale, targets []bind.DNSViewTarget, csrf string) {
+	@operationForm(layouts.DNSDiagnosticPath, csrf) {
+		<p class="bind-note">{ locale.Text("BindOperationDNSRecursion") }</p>
+		<label class="bind-field">
+			{ locale.Text("BindOperationDNSServer") }
+			<select name="view-class" required>
+				@operationChoose(locale)
+				for _, target := range targets {
+					<option value={ target.View + "/" + target.Class }>{ target.View } · { target.Class } · { target.Destination() }</option>
+				}
+			</select>
+		</label>
+		<div class="bind-fields">
+			<label class="bind-field">
+				{ locale.Text("BindOperationDNSName") }
+				@input.Input(input.Props{Name: "name", Attributes: templ.Attributes{"required": true, "maxlength": "1024", "spellcheck": "false"}})
+			</label>
+			<label class="bind-field">
+				{ locale.Text("BindOperationDNSType") }
+				@input.Input(input.Props{Name: "type", Value: "A", Attributes: templ.Attributes{"required": true, "maxlength": "16", "spellcheck": "false", "list": "bind-dns-types"}})
+				<datalist id="bind-dns-types">
+					for _, rrtype := range []string{"A", "AAAA", "CAA", "CNAME", "DNSKEY", "DS", "HTTPS", "MX", "NS", "PTR", "SOA", "SRV", "SVCB", "TLSA", "TXT"} {
+						<option value={ rrtype }></option>
+					}
+				</datalist>
+			</label>
+		</div>
+		@operationButton(locale, "BindOperationDNSQuery")
+	}
+}
+
+templ operationForm(path, csrf string) {
+	<form
+		class="bind-stack"
+		method="post"
+		action={ templ.SafeURL(path) }
+		data-bind-operation
+		data-indicator="_bindOperationBusy"
+		data-on:submit__prevent={ operationSubmit(path) }
+	>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		{ children... }
+	</form>
+}
+
+templ operationChoose(locale localize.Locale) {
+	<option value="" disabled selected>{ locale.Text("BindOperationChoose") }</option>
+}
+
+templ operationButton(locale localize.Locale, label string) {
+	<div>
+		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Attributes: templ.Attributes{"data-attr:disabled": "$_bindOperationBusy"}}) {
+			{ locale.Text(label) }
+		}
+	</div>
+}
+
+templ OperationResultPanel(locale localize.Locale, result OperationResult) {
+	<div
+		id={ OperationResultID }
+		tabindex="-1"
+		if result.Title != "" {
+			class="bind-panel bind-stack"
+			aria-labelledby="bind-operation-result-title"
+		}
+	>
+		if result.Title != "" {
+			<h2 id="bind-operation-result-title">{ locale.Text(result.Title) }</h2>
+			if result.Zone.Name != "" {
+				<p><code>{ result.Zone.Name } · { result.Zone.View } · { result.Zone.Class }</code></p>
+			}
+			if result.Detail != "" {
+				<p><code>{ result.Detail }</code></p>
+			}
+			if result.Problem.Message != "" {
+				@bindIssue(locale, result.Problem)
+			} else if result.Message != "" {
+				<p role="status">{ locale.Text(result.Message) }</p>
+			}
+			if len(result.Validation.Checks) > 0 {
+				@bindChecks(locale, result.Validation.Checks)
+			}
+			if result.Serial != nil {
+				<dl class="bind-facts">
+					@bindNumber(locale, "BindLoadedSerial", *result.Serial)
+				</dl>
+			}
+			if result.DNS.Target.Address.IsValid() {
+				@dnsOperationResult(locale, result.DNS)
+			}
+		}
+	</div>
+}
+
+templ dnsOperationResult(locale localize.Locale, result bind.DNSDiagnostic) {
+	<dl class="bind-facts">
+		<div>
+			<dt>{ locale.Text("BindOperationDNSServer") }</dt>
+			<dd><code>{ result.Target.View } · { result.Target.Class } · { result.Target.Destination() }</code></dd>
+		</div>
+		<div>
+			<dt>{ locale.Text("BindOperationDNSQuestion") }</dt>
+			<dd><code>{ result.Name } { result.Type }</code></dd>
+		</div>
+		if result.Code != "" {
+			<div>
+				<dt>{ locale.Text("BindOperationDNSCode") }</dt>
+				<dd><code>{ result.Code }</code></dd>
+			</div>
+			<div>
+				<dt>{ locale.Text("BindOperationDNSAuthoritative") }</dt>
+				<dd>{ boolLabel(locale, result.Authoritative) }</dd>
+			</div>
+			<div>
+				<dt>{ locale.Text("BindOperationDNSRecursionAvailable") }</dt>
+				<dd>{ boolLabel(locale, result.Recursion) }</dd>
+			</div>
+		}
+	</dl>
+	if result.Code != "" && len(result.Answer) == 0 {
+		<p class="bind-note">{ locale.Text("BindOperationDNSNoAnswer") }</p>
+	}
+	@dnsRecords(locale, "BindOperationDNSAnswer", result.Answer)
+	@dnsRecords(locale, "BindOperationDNSAuthority", result.Authority)
+	@dnsRecords(locale, "BindOperationDNSAdditional", result.Additional)
+	if result.Limited {
+		<p class="bind-note">{ locale.Text("BindOperationDNSLimited") }</p>
+	}
+}
+
+templ dnsRecords(locale localize.Locale, label string, records []string) {
+	if len(records) > 0 {
+		<div class="bind-dns-records">
+			<h3>{ locale.Text(label) }</h3>
+			<pre class="bind-draft-diff" tabindex="0" aria-label={ locale.Text(label) }><code>{ strings.Join(records, "\n") }</code></pre>
+		</div>
+	}
+}

@@ -27,6 +27,11 @@ const DraftPreviewPath = "/zones/preview"
 const DraftActivatePath = "/zones/activate"
 const OperationsPath = "/operations"
 const ServiceControlPath = OperationsPath + "/service/"
+const ConfigurationCheckPath = OperationsPath + "/check"
+const ReconfigurePath = OperationsPath + "/reconfigure"
+const ReloadZonePath = OperationsPath + "/reload"
+const CacheControlPath = OperationsPath + "/cache/"
+const DNSDiagnosticPath = OperationsPath + "/dns"
 
 func AdministrationSection() Section {
 	return Section{
