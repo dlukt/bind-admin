@@ -68,7 +68,7 @@ func (b *Instance) ReadConfigSource(ctx context.Context, name string) (*ConfigSo
 	}
 	secrets := scan.configSourceSecrets()
 	projection := projectConfigSource(file.text, secrets[name])
-	text := configNormalizeLines(projection.text)
+	text := normalizeSourceNewlines(projection.text)
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return nil, ErrConfigSourceText
 	}

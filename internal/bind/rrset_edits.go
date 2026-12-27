@@ -376,19 +376,31 @@ func spliceMasterText(text string, edits []masterReplacement) string {
 }
 
 func (m *MasterFile) scanCandidate(ctx context.Context, texts map[string]string) (*MasterFile, error) {
-	return scanMasterFile(ctx, m.id, m.path, func(name string, _ int64) (string, string, error) {
+	return m.scanCandidateFrom(ctx, texts, nil)
+}
+
+func (m *MasterFile) scanCandidateFrom(ctx context.Context, texts map[string]string, load masterLoader) (*MasterFile, error) {
+	return scanMasterFile(ctx, m.id, m.path, func(name string, remaining int64) (string, string, error) {
 		path := m.targets[name]
 		if name == m.path {
 			path = name
 		}
-		base := m.files[path]
-		if base == nil {
+		var text string
+		if base := m.files[path]; base != nil {
+			text = base.text
+		} else if load != nil {
+			var err error
+			path, text, err = load(name, remaining)
+			if err != nil {
+				return "", "", err
+			}
+		} else {
 			return "", "", ErrRRsetChange
 		}
-		if text, ok := texts[path]; ok {
-			return path, text, nil
+		if edited, ok := texts[path]; ok {
+			text = edited
 		}
-		return path, base.text, nil
+		return path, text, nil
 	})
 }
 

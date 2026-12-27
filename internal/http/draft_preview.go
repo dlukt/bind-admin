@@ -27,6 +27,9 @@ var draftPreviewAccess = endpoint{
 func (h *handler) previewDraft(w http.ResponseWriter, r *http.Request) {
 	changes, back, err := draftInput(r)
 	data := pages.DraftPageData{BackURL: back}
+	if len(changes) == 1 {
+		data.Zone = changes[0].Zone
+	}
 	h.reviewDraft(w, r, data, draftPreviewAccess.rule.Object, err, func() (*bind.Draft, error) {
 		return h.bind.ProposeDraft(r.Context(), changes...)
 	})
@@ -49,9 +52,12 @@ func (h *handler) reviewDraft(
 		if err != nil {
 			status, result = http.StatusUnprocessableEntity, journal.Failed
 			data.Problem = h.draftProblem(r, err, "BindDraftFailed")
-			if data.Configuration && errors.Is(err, bind.ErrDraftConflict) {
+			switch {
+			case data.Configuration && errors.Is(err, bind.ErrDraftConflict):
 				status = http.StatusConflict
 				data.Problem.Message = "BindConfigurationSourceStale"
+			case data.Zone.Name != "" && errors.Is(err, bind.ErrSourceModeRequired):
+				data.SourceURL = zoneSourcePath(data.Zone, data.Problem.Source.File, data.Problem.Source.Line)
 			}
 			break
 		}
@@ -193,10 +199,14 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 		{errMasterAddress, "BindZoneMasterAddressInvalid"},
 		{bind.ErrDraftDNSTarget, "BindDraftDNSTarget"},
 		{bind.ErrFileTransactionPending, "BindDraftPendingRecovery"},
+		{bind.ErrMasterSourceStale, "BindMasterSourceStale"},
 		{bind.ErrDraftConflict, "BindDraftConflict"},
 		{bind.ErrDraftLimit, "BindDraftLimit"},
 		{bind.ErrDraftValidation, "BindDraftValidationFailed"},
 		{bind.ErrMasterLimit, "BindDraftLimit"},
+		{bind.ErrMasterSourceTarget, "BindMasterSourceUnavailable"},
+		{bind.ErrMasterSourceMask, "BindMasterSourceMask"},
+		{bind.ErrRRsetField, "BindRRsetFieldInvalid"},
 		{bind.ErrZoneExists, "BindDraftZoneExists"},
 		{bind.ErrZoneNotFound, "BindZoneNotFound"},
 		{bind.ErrNotStaticPrimary, "BindDraftStaticOnly"},
@@ -221,6 +231,10 @@ func (h *handler) draftProblem(r *http.Request, err error, fallback string) page
 			problem.Message = entry.message
 			break
 		}
+	}
+	var field *bind.RRsetFieldError
+	if errors.As(err, &field) {
+		problem.Field = "BindRRsetField." + field.Field
 	}
 	var config *bind.ConfigError
 	var master *bind.MasterFileError

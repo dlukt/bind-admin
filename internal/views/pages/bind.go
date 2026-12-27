@@ -20,6 +20,7 @@ const (
 
 type BindProblem struct {
 	Message string
+	Field   string
 	Source  bind.Source
 }
 

@@ -96,11 +96,33 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 	chrome.wait(`location.pathname === '/zones/records' && !!document.querySelector('#rrset-0-owner') && document.readyState === 'complete'`)
 	chrome.click(".bind-add-rrset:nth-of-type(1) summary")
 	chrome.click(".bind-add-rrset:nth-of-type(2) summary")
+	chrome.click(".bind-add-rrset:nth-of-type(3) summary")
 	chrome.fill(map[string]string{
 		"#rrset-0-ttl":   "600",
-		"#rrset-1-owner": "www", "#rrset-1-type": "A", "#rrset-1-rdata": "192.0.2.87",
-		"#rrset-2-owner": "notice", "#rrset-2-type": "TXT", "#rrset-2-rdata": `"public BIND browser data"`,
+		"#rrset-1-owner": "www",
+		"#rrset-2-owner": "notice", "#rrset-2-editor-type": "TXT", "input[name=rrset-2-TXT-text]": "public BIND browser data",
+		"#rrset-3-owner": "opaque", "#rrset-3-editor-type": "syntax", "#rrset-3-type": "TYPE65280", "#rrset-3-rdata": `\# 2 AB09`,
 	})
+	chrome.eval(`document.querySelector('#rrset-1-owner').focus()`)
+	chrome.key("Tab", 9)
+	chrome.wait(`document.activeElement?.id === 'rrset-1-editor-type'`)
+	for range 3 {
+		chrome.key("ArrowDown", 40)
+	}
+	chrome.wait(`document.querySelector('#rrset-1-editor-type').value === 'A'`)
+	chrome.key("Tab", 9)
+	chrome.key("Tab", 9)
+	chrome.wait(`document.activeElement?.name === 'rrset-1-A-ipv4'`)
+	chrome.call("Input.insertText", map[string]string{"text": "2001:db8::1"})
+	chrome.key("Enter", 13)
+	chrome.wait(`(() => {
+		const preview = document.querySelector('#bind-draft-preview');
+		return document.activeElement === preview && preview.textContent.includes('IPv4 address') && !preview.querySelector('input[name=draft]');
+	})()`)
+	chrome.fill(map[string]string{"input[name=rrset-1-A-ipv4]": "192.0.2.87"})
+	chrome.eval(`document.querySelector('.bind-add-rrset [data-rdata-type="A"] > button').focus()`)
+	chrome.key("Enter", 13)
+	chrome.wait(`document.activeElement?.name === 'rrset-1-A-ipv4' && document.querySelectorAll('input[name=rrset-1-A-ipv4]').length === 2`)
 	chrome.submit("preview")
 	chrome.wait(`(() => {
 		const preview = document.querySelector('#bind-draft-preview');
@@ -109,10 +131,10 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 			&& preview.textContent.includes('[redacted]') && !preview.textContent.includes('public BIND browser data');
 	})()`)
 	chrome.eval(`window.firstConfirmation = document.querySelector('input[name=draft]').value`)
-	chrome.fill(map[string]string{"#rrset-1-rdata": "192.0.2.88"})
+	chrome.fill(map[string]string{"input[name=rrset-1-A-ipv4]": "192.0.2.88"})
 	chrome.wait(`document.querySelector('#draft-confirm-title')?.parentElement.hidden === true
 		&& getComputedStyle(document.querySelector('#draft-confirm-title').parentElement).display === 'none'`)
-	chrome.fill(map[string]string{"#rrset-1-rdata": "192.0.2.87"})
+	chrome.fill(map[string]string{"input[name=rrset-1-A-ipv4]": "192.0.2.87"})
 	chrome.submit("preview")
 	chrome.wait(`(() => {
 		const confirmation = document.querySelector('[data-zone-draft-request=activate]');
@@ -143,6 +165,8 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 	assertWorkflowDNS(t, workflowZone, dns.TypeSOA, " 2 ")
 	assertWorkflowDNS(t, "www."+workflowZone, dns.TypeA, "192.0.2.87")
 	assertWorkflowDNS(t, "notice."+workflowZone, dns.TypeTXT, "public BIND browser data")
+	assertWorkflowDNS(t, "opaque."+workflowZone, 65280, "ab09")
+	exerciseMasterSource(t, chrome, detail, masterfile)
 
 	chrome.logout()
 	chrome.signIn("reader@example.com")
@@ -152,7 +176,7 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 		&& !document.querySelector('a[href="/zones/new"], a[href="/zones/import"]')`)
 	chrome.click("#bind-zone-results table tbody a")
 	chrome.wait(`document.querySelector('.bind-rrset-table')?.textContent.includes('public BIND browser data')
-		&& !document.querySelector('#zone-rrset-selection, [data-zone-draft-request]')`)
+		&& !document.querySelector('#zone-rrset-selection, [data-zone-draft-request], a[href^="/zones/source"]')`)
 	denied := zonePath("/zones/export", bind.ZoneID{View: "internal", Class: "IN", Name: "example.test."}, "primary")
 	chrome.eval(fmt.Sprintf(`(async () => {
 		const allowed = await fetch(document.querySelector('#zone-export').href);
@@ -171,6 +195,17 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 	chrome.signIn("admin@example.com")
 	// Block the enhancement modules to exercise native form navigation as well.
 	chrome.call("Network.setBlockedURLs", map[string]any{"urls": []string{"*/assets/js/datastar.js", "*/assets/js/extensions/*"}})
+	chrome.goTo(zoneSourcePath(id, "", 0))
+	chrome.wait(`document.readyState === 'complete' && !!document.querySelector('#zone-master-text')`)
+	chrome.eval(`document.querySelector('#zone-master-text').focus()`)
+	chrome.key("Tab", 9)
+	chrome.wait(`document.activeElement?.type === 'submit' && document.activeElement.form.querySelector('#zone-master-text')`)
+	chrome.key("Enter", 13)
+	chrome.wait(`location.pathname === '/zones/preview' && document.querySelector('#bind-draft-preview')?.textContent.includes('does not change any files')`)
+	chrome.goTo(zonePath("/zones/records", id, "primary") + "&rrset=A%3Ans.browser.test.")
+	chrome.wait(`document.readyState === 'complete' && document.querySelector('input[name=rrset-0-A-ipv4]')?.getClientRects().length > 0`)
+	chrome.submit("preview")
+	chrome.wait(`location.pathname === '/zones/preview' && document.querySelector('#bind-draft-preview')?.textContent.includes('does not change any files')`)
 	chrome.goTo(detail)
 	chrome.wait(`document.readyState === 'complete' && !!document.querySelector('.bind-remove summary')`)
 	chrome.click(".bind-remove summary")
@@ -190,6 +225,79 @@ func TestZoneWorkflowBrowser(t *testing.T) {
 	chrome.submit("activate")
 	chrome.wait(`location.pathname === '/zones/activate' && !!document.querySelector('[data-activation-outcome=active]')`)
 	assertWorkflowDNS(t, "www."+workflowZone, dns.TypeA, "192.0.2.87")
+}
+
+func exerciseMasterSource(t *testing.T, chrome *zoneBrowser, detail, path string) {
+	t.Helper()
+	const generate = "$GENERATE 1-2 node$ A 192.0.2.$"
+	const generated = "$GENERATE 1-2 node$ A 192.0.2.10$"
+	const comment = "private generated comment"
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := "\r\n" + string(file) + "\r\n" + generate + " ; " + comment + "\r\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chrome.goTo(detail + "&q=node1")
+	chrome.wait(`document.readyState === 'complete' && !!document.querySelector('input[name=rrset]')`)
+	chrome.click(`input[name="rrset"][value="A:node1.browser.test."]`)
+	chrome.click("#zone-rrset-selection button")
+	chrome.wait(`location.pathname === '/zones/records' && !!document.querySelector('input[name=rrset-0-A-ipv4]')`)
+	chrome.fill(map[string]string{"input[name=rrset-0-A-ipv4]": "192.0.2.101"})
+	chrome.submit("preview")
+	chrome.wait(`(() => {
+		const preview = document.querySelector('#bind-draft-preview');
+		return document.activeElement === preview && preview.textContent.includes('requires source mode')
+			&& !!preview.querySelector('a[href^="/zones/source"][href*="line="]');
+	})()`)
+	chrome.key("Tab", 9)
+	chrome.wait(`document.activeElement?.pathname === '/zones/source'`)
+	chrome.key("Enter", 13)
+	chrome.wait(fmt.Sprintf(`location.pathname === '/zones/source' && (() => {
+		const source = document.querySelector('#zone-master-text')?.value;
+		return source?.startsWith('\n') && source.includes(%q) && source.includes('[redacted:')
+			&& !source.includes(%q) && !source.includes('public BIND browser data');
+	})()`, generate, comment))
+	chrome.eval(fmt.Sprintf(`(() => {
+		const source = document.querySelector('#zone-master-text');
+		window.masterBefore = source.value;
+		source.focus();
+		const offset = source.value.indexOf(%q);
+		source.setSelectionRange(offset, offset + %d);
+	})()`, generate, len(generate)))
+	chrome.call("Input.insertText", map[string]string{"text": "$GENERATE 1-2 node$ A 999.0.2.$"})
+	chrome.key("Tab", 9)
+	chrome.wait(`document.activeElement?.form?.querySelector('#zone-master-text') !== null && document.activeElement?.type === 'submit'`)
+	chrome.key("Enter", 13)
+	chrome.wait(`(() => {
+		const preview = document.querySelector('#bind-draft-preview');
+		return document.activeElement === preview && preview.textContent.includes('problem reading the text masterfile')
+			&& /browser\.db:\d+/.test(preview.textContent) && !preview.querySelector('input[name=draft]');
+	})()`)
+	chrome.eval(fmt.Sprintf(`(() => {
+		const source = document.querySelector('#zone-master-text');
+		source.value = window.masterBefore.replace(%q, %q);
+		source.dispatchEvent(new Event('input', {bubbles:true}));
+	})()`, generate, generated))
+	chrome.submit("preview")
+	chrome.wait(`(() => {
+		const preview = document.querySelector('#bind-draft-preview');
+		return document.activeElement === preview && preview.querySelector('input[name=draft]')
+			&& /Proposed SOA serial\s+3/.test(preview.textContent) && preview.textContent.includes('named-checkzone')
+			&& !preview.textContent.includes('private generated comment');
+	})()`)
+	assertWorkflowDNS(t, "node1."+workflowZone, dns.TypeA, "")
+	chrome.submit("activate")
+	chrome.activeResult()
+	assertWorkflowDNS(t, workflowZone, dns.TypeSOA, " 3 ")
+	assertWorkflowDNS(t, "node1."+workflowZone, dns.TypeA, "192.0.2.101")
+	want := strings.Replace(strings.Replace(original, generate, generated, 1), "hostmaster.browser.test. 2 ", "hostmaster.browser.test. 3 ", 1)
+	actual, err := os.ReadFile(path)
+	if err != nil || string(actual) != want {
+		t.Fatalf("source activation changed other file bytes: %v\ngot  %q\nwant %q", err, actual, want)
+	}
 }
 
 func workflowBINDConfig(t *testing.T, dir string) bind.Config {
@@ -352,6 +460,16 @@ func (b *zoneBrowser) click(selector string) {
 	b.t.Helper()
 	b.wait(fmt.Sprintf(`!!document.querySelector(%q)`, selector))
 	b.eval(fmt.Sprintf(`document.querySelector(%q).click()`, selector))
+}
+
+func (b *zoneBrowser) key(key string, code int) {
+	b.t.Helper()
+	down := map[string]any{"type": "rawKeyDown", "key": key, "windowsVirtualKeyCode": code}
+	if key == "Enter" {
+		down["type"], down["text"] = "keyDown", "\r"
+	}
+	b.call("Input.dispatchKeyEvent", down)
+	b.call("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": key, "windowsVirtualKeyCode": code})
 }
 
 func (b *zoneBrowser) submit(action string) {

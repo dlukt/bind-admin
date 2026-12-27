@@ -6,11 +6,11 @@ import (
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-var configSourceNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+var sourceNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-func configNormalizeLines(text string) string { return configSourceNewlines.Replace(text) }
+func normalizeSourceNewlines(text string) string { return sourceNewlines.Replace(text) }
 
-func configLineEndings(text string) []string {
+func sourceLineEndings(text string) []string {
 	var endings []string
 	for offset := 0; offset < len(text); {
 		next := strings.IndexAny(text[offset:], "\r\n")
@@ -30,17 +30,17 @@ func configLineEndings(text string) []string {
 
 // Textareas normalize newlines. Keep the line ending of unchanged text even
 // in a mixed file, and use the first original line ending for new lines.
-func restoreConfigLineEndings(base, submitted string) string {
-	text := configNormalizeLines(submitted)
+func restoreSourceLineEndings(base, submitted string) string {
+	text := normalizeSourceNewlines(submitted)
 	if !strings.ContainsRune(base, '\r') {
 		return text
 	}
-	endings := configLineEndings(base)
+	endings := sourceLineEndings(base)
 	ending := endings[0]
 	differ := diffmatchpatch.New()
 	var out strings.Builder
 	line := 0
-	for _, diff := range differ.DiffMain(configNormalizeLines(base), text, true) {
+	for _, diff := range differ.DiffMain(normalizeSourceNewlines(base), text, true) {
 		switch diff.Type {
 		case diffmatchpatch.DiffDelete:
 			line += strings.Count(diff.Text, "\n")
