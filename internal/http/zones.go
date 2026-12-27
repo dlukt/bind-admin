@@ -149,6 +149,24 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 			data.ClassicEditURL = zonePath(layouts.ClassicZoneEditPath, zone.ID, string(zone.Type))
 		}
 	}
+	for _, ref := range inventory.CatalogZones() {
+		if ref.ID == zone.ID {
+			if catalog, found := inventory.CatalogDeclaration(ref.ID); found && catalog.Type == zone.Type {
+				data.CatalogURL = catalogZoneURL(zone.ID)
+			}
+			break
+		}
+	}
+	for _, ref := range inventory.ResponsePolicyZones() {
+		if ref.ID == zone.ID && (zone.Type == namedzone.ZonePrimary || zone.Type == namedzone.ZoneSecondary || zone.Type == bind.ZoneInView) {
+			data.PolicyZone = true
+			if h.canReadReferenceSource(r, ref.Source) {
+				data.PolicySource = ref.Source
+			}
+			data.PolicySettings = h.grants.Allows(requestIdentity(r).user, editConfiguration)
+			break
+		}
+	}
 	live := zone
 	if zone.InView != nil {
 		source, ok := h.readSharedZone(r, inventory, zone)
@@ -193,9 +211,7 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 	default:
 		data.StatusProblem = bindProblemMessage(err, "BindZoneStatusUnavailable")
 	}
-	if h.grants.Allows(requestIdentity(r).user, access.Rule{
-		Permission: access.Operate, Object: access.Object{Kind: access.Zones, ID: zone.ID.GrantID()},
-	}) {
+	if h.canOperateZone(r, zone.ID) {
 		actions, err := h.bind.ZoneTransferActions(r.Context(), zone, err)
 		data.TransferActions = actions
 		data.TransferProblem = transferProblem(err, "BindZoneStatusUnavailable")
@@ -211,4 +227,10 @@ func (h *handler) zoneDetailsData(r *http.Request, inventory *bind.Inventory, zo
 	data.Events = log.ZoneEvents(inventory)[live.ID]
 	data.LogProblem = statusLogProblem(err)
 	return data
+}
+
+func (h *handler) canOperateZone(r *http.Request, id bind.ZoneID) bool {
+	return h.grants.Allows(requestIdentity(r).user, access.Rule{
+		Permission: access.Operate, Object: access.Object{Kind: access.Zones, ID: id.GrantID()},
+	})
 }

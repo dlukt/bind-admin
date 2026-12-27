@@ -1,0 +1,169 @@
+package pages
+
+import (
+	"github.com/dlukt/bind-admin/internal/localize"
+	"github.com/dlukt/bind-admin/internal/views/layouts"
+)
+
+templ CatalogZones(page layouts.ApplicationPage, data CatalogZonesData) {
+	@layouts.Application(page) {
+		<div class="bind-heading">
+			<h1>{ page.Title() }</h1>
+			if data.Selected != nil {
+				<a class="bind-link" href={ layouts.CatalogZonesPath }>{ page.Locale.Text("BindCatalogList") }</a>
+			} else {
+				<a class="bind-link" href="/zones">{ page.Locale.Text("Zones") }</a>
+			}
+		</div>
+		<div class="bind-stack">
+			if data.Problem.Message != "" {
+				@bindIssue(page.Locale, data.Problem)
+			} else if data.Selected != nil {
+				@catalogDetails(page.Locale, *data.Selected)
+			} else if len(data.Catalogs) == 0 {
+				<p class="application-empty" role="status">{ page.Locale.Text("BindNoCatalogs") }</p>
+			} else {
+				@catalogTable(page.Locale, data.Catalogs)
+			}
+		</div>
+	}
+}
+
+templ catalogTable(locale localize.Locale, catalogs []CatalogReference) {
+	<div class="bind-table-region" tabindex="0" role="region" aria-label={ locale.Text("BindCatalogZones") }>
+		<table class="bind-table">
+			<thead>
+				<tr>
+					<th scope="col">{ locale.Text("BindZoneName") }</th>
+					<th scope="col">{ locale.Text("BindView") }</th>
+					<th scope="col">{ locale.Text("BindClass") }</th>
+					<th scope="col">{ locale.Text("BindDeclaration") }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, catalog := range catalogs {
+					<tr>
+						<th scope="row"><a class="bind-link" href={ templ.SafeURL(catalog.URL) }><code>{ catalog.ID.Name }</code></a></th>
+						<td><code>{ catalog.ID.View }</code></td>
+						<td><code>{ catalog.ID.Class }</code></td>
+						<td>
+							if catalog.Source.File != "" {
+								<code>{ sourceLocation(catalog.Source) }</code>
+							} else {
+								—
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ catalogDetails(locale localize.Locale, data CatalogDetailsData) {
+	<section class="bind-panel bind-stack" aria-labelledby="catalog-detail-title">
+		<div class="bind-panel-heading">
+			<div>
+				<h2 id="catalog-detail-title"><code>{ data.Reference.ID.Name }</code></h2>
+				<p class="bind-note"><code>{ data.Reference.ID.View } · { data.Reference.ID.Class }</code></p>
+			</div>
+			<div class="bind-actions">
+				if data.Zone.Zone.URL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.Zone.Zone.URL) }>{ locale.Text("BindCatalogOpenZone") }</a>
+				}
+				if data.ConfigurationURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.ConfigurationURL) }>{ locale.Text("BindConfigurationSourceEdit") }</a>
+				}
+			</div>
+		</div>
+		<dl class="bind-facts">
+			if data.Reference.Source.File != "" {
+				<div>
+					<dt><code>catalog-zones</code></dt>
+					<dd><code>{ sourceLocation(data.Reference.Source) }</code></dd>
+				</div>
+			}
+			if data.Version != "" {
+				<div>
+					<dt>{ locale.Text("BindCatalogSnapshot") }</dt>
+					<dd>
+						if data.Live {
+							{ locale.Text("BindCatalogLiveTransfer") }
+						} else {
+							{ locale.Text("BindCatalogLocalCopy") }
+						}
+						if data.File != "" {
+							<code>{ data.File }</code>
+						}
+					</dd>
+				</div>
+				<div>
+					<dt>{ locale.Text("BindCatalogVersion") }</dt>
+					<dd><code>{ data.Version }</code></dd>
+				</div>
+				@bindNumber(locale, "BindCatalogSerial", data.Serial)
+			}
+		</dl>
+		if data.Problem.Message != "" {
+			@bindIssue(locale, data.Problem)
+		}
+	</section>
+	@zoneTransferPanel(locale, data.Zone)
+	if data.Version != "" {
+		@catalogMembers(locale, data)
+	}
+}
+
+templ catalogMembers(locale localize.Locale, data CatalogDetailsData) {
+	<section class="bind-panel bind-stack" aria-labelledby="catalog-members-title">
+		<h2 id="catalog-members-title">{ locale.Text("BindCatalogMembers") }</h2>
+		<form class="bind-filters" action={ layouts.CatalogZonesPath } method="get" role="search" aria-label={ locale.Text("BindCatalogMemberSearch") }>
+			@zoneIdentity(data.Reference.ID)
+			@bindSearch(locale, "catalog-member-query", "BindCatalogMemberSearch", data.Query)
+			@bindFilterActions(locale, data.Reference.URL, data.Query != "")
+		</form>
+		if len(data.Members) == 0 {
+			<p class="application-empty" role="status">{ locale.Text("BindNoCatalogMembers") }</p>
+		} else {
+			<div class="bind-table-region" tabindex="0" role="region" aria-labelledby="catalog-members-title">
+				<table class="bind-table">
+					<thead>
+						<tr>
+							<th scope="col">{ locale.Text("BindZoneName") }</th>
+							<th scope="col">{ locale.Text("BindCatalogMemberSource") }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, member := range data.Members {
+							<tr>
+								<th scope="row">
+									if member.URL != "" {
+										<a class="bind-link" href={ templ.SafeURL(member.URL) }><code>{ member.Name }</code></a>
+									} else {
+										<code>{ member.Name }</code>
+									}
+								</th>
+								<td>
+									<code>{ member.Owner }</code>
+									if member.Source.File != "" {
+										<span class="bind-note"><code>{ sourceLocation(member.Source) }</code></span>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		if data.PrevURL != "" || data.NextURL != "" {
+			<div class="bind-actions">
+				if data.PrevURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.PrevURL) }>{ locale.Text("BindRRsetPrevious") }</a>
+				}
+				if data.NextURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.NextURL) }>{ locale.Text("BindRRsetNext") }</a>
+				}
+			</div>
+		}
+	</section>
+}

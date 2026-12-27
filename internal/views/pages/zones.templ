@@ -12,16 +12,17 @@ templ Zones(page layouts.ApplicationPage, data ZonesData) {
 	@layouts.Application(page) {
 		<div class="bind-heading">
 			<h1>{ page.Title() }</h1>
-			if data.CanEdit {
-				<div class="bind-actions">
+			<div class="bind-actions">
+				<a class="bind-link" href={ layouts.CatalogZonesPath }>{ page.Locale.Text("BindCatalogZones") }</a>
+				if data.CanEdit {
 					<a class="bind-link" href={ layouts.ZoneImportPath }>{ page.Locale.Text("BindZoneImport") }</a>
 					<a class="bind-link" href={ layouts.SecondaryCreatePath }>{ page.Locale.Text("BindSecondaryCreate") }</a>
 					<a class="bind-link" href={ layouts.ClassicZoneCreatePath }>{ page.Locale.Text("BindClassicZoneCreate") }</a>
 					@button.Button(button.Props{Href: layouts.ZoneCreatePath}) {
 						{ page.Locale.Text("BindZoneCreate") }
 					}
-				</div>
-			}
+				}
+			</div>
 		</div>
 		<form class="bind-filters" action="/zones" method="get" role="search" aria-label={ page.Locale.Text("BindZoneFilters") } data-dsx-navigate="navigationURL">
 			<div class="bind-fields">
@@ -118,6 +119,22 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 	<div id={ ZoneStatusID } class="bind-stack">
 		if data.InView.URL != "" {
 			@sharedZoneLink(locale, data.InView)
+		}
+		if data.CatalogURL != "" {
+			<p class="bind-note">
+				<a class="bind-link" href={ templ.SafeURL(data.CatalogURL) }>{ locale.Text("BindCatalogMembers") }</a>
+			</p>
+		}
+		if data.PolicyZone {
+			<p class="bind-note">
+				{ locale.Text("BindResponsePolicyZone") }
+				if data.PolicySource.File != "" {
+					· <code>{ sourceLocation(data.PolicySource) }</code>
+				}
+				if data.PolicySettings {
+					· <a class="bind-link" href={ layouts.ConfigurationSettingsPath }>{ locale.Text("BindResponsePolicyEdit") }</a>
+				}
+			</p>
 		}
 		if data.SecondaryEditURL != "" {
 			<div class="bind-actions">

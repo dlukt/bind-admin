@@ -96,13 +96,14 @@ func (d *Draft) BaseRevisions() []FileRevision { return slices.Clone(d.bases) }
 func (d *Draft) CandidateFiles() []DraftFileEdit { return slices.Clone(d.files) }
 
 type DraftPreview struct {
-	ConfigPath  string
-	Files       []DraftDiff
-	Views       []DraftView
-	Zones       []DraftZone
-	Reconfigure bool
-	Reload      []ZoneID
-	Validation  DraftValidation
+	ConfigPath          string
+	ResponsePolicyZones []ZoneID
+	Files               []DraftDiff
+	Views               []DraftView
+	Zones               []DraftZone
+	Reconfigure         bool
+	Reload              []ZoneID
+	Validation          DraftValidation
 }
 
 type DraftView struct {
@@ -124,6 +125,7 @@ func (d *Draft) Preview() DraftPreview {
 	preview.Files = slices.Clone(preview.Files)
 	preview.Views = slices.Clone(preview.Views)
 	preview.Zones = slices.Clone(preview.Zones)
+	preview.ResponsePolicyZones = slices.Clone(preview.ResponsePolicyZones)
 	preview.Reload = slices.Clone(preview.Reload)
 	for i := range preview.Zones {
 		zone := &preview.Zones[i]
@@ -541,6 +543,11 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 	}
 	if err := d.projectZones(ctx, plans, draft); err != nil {
 		return nil, err
+	}
+	for _, zone := range draft.preview.Zones {
+		if inv.isResponsePolicyZone(zone.ID) {
+			draft.preview.ResponsePolicyZones = append(draft.preview.ResponsePolicyZones, zone.ID)
+		}
 	}
 	previewBytes := 0
 	for _, path := range slices.Sorted(maps.Keys(d.bases)) {

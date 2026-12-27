@@ -79,6 +79,16 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 				}
 			</ul>
 		</section>
+		if len(preview.ResponsePolicyZones) > 0 {
+			<section class="bind-panel" aria-labelledby="draft-policy-zones-title">
+				<h2 id="draft-policy-zones-title">{ locale.Text("BindResponsePolicyZones") }</h2>
+				<ul>
+					for _, zone := range preview.ResponsePolicyZones {
+						<li><code>{ zone.Name } · { zone.View } · { zone.Class }</code></li>
+					}
+				</ul>
+			</section>
+		}
 		if preview.ConfigPath != "" {
 			<p class="bind-note">{ locale.Text("BindConfigurationDraftScope") }</p>
 		} else {
@@ -264,7 +274,9 @@ templ draftObservations(locale localize.Locale, label string, observations []bin
 							<td>{ draftSerial(seen.LoadedSerial) }</td>
 							<td>{ draftSerial(seen.DNSSerial) }</td>
 							<td>
-								if seen.Secondary || seen.Kind != "" {
+								if seen.ResponsePolicy {
+									{ locale.Text("BindDraftPolicyControl") }
+								} else if seen.Secondary || seen.Kind != "" {
 									—
 								} else {
 									{ boolLabel(locale, seen.DNSVerified) }

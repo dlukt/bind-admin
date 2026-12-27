@@ -78,6 +78,7 @@ var configSettingSpecs = []configSettingSpec{
 	{name: "allow-recursion-on", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
 	{name: "allow-query-cache", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
 	{name: "allow-query-cache-on", group: "recursion", format: ConfigAddressSetting, scopes: globalAndView},
+	{name: responsePolicyDirective, group: "response-policy", format: ConfigResponsePolicySetting, scopes: globalAndView},
 	{name: "forward", group: "forwarding", format: ConfigChoiceSetting, scopes: globalAndView, choices: []string{"first", "only"}},
 	{name: "forwarders", group: "forwarding", format: ConfigForwarderSetting, scopes: globalAndView},
 	{name: "listen-on", group: "listeners", format: ConfigListenerSetting, scopes: globalSetting, repeat: true},

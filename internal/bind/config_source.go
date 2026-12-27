@@ -167,7 +167,7 @@ func (b *Instance) proposeConfigDraft(ctx context.Context, source *ConfigSource,
 	}
 	draft.preview.Reconfigure = true
 	draft.preview.Files = []DraftDiff{configSourceDiff(file.path, source.projection.redacted(), after.redacted())}
-	draft.preview.Views, err = configDraftViews(ctx, scan, candidate)
+	err = projectConfigDraft(ctx, &draft.preview, scan, candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -186,21 +186,25 @@ func configSourceRevision(file *configFile) FileRevision {
 	return FileRevision{Path: file.path, Exists: true, Digest: sha256.Sum256([]byte(file.text))}
 }
 
-func configDraftViews(ctx context.Context, before, after *configScan) ([]DraftView, error) {
-	var views []DraftView
+func projectConfigDraft(ctx context.Context, preview *DraftPreview, before, after *configScan) error {
+	prior, err := before.inventory(ctx)
+	if err != nil {
+		return err
+	}
+	next, err := after.inventory(ctx)
+	if err != nil {
+		return err
+	}
 	seen := make(map[DraftView]bool)
-	for _, scan := range []*configScan{before, after} {
-		inventory, err := scan.inventory(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, view := range inventory.Views {
+	for _, inv := range []*Inventory{prior, next} {
+		for _, view := range inv.Views {
 			entry := DraftView{Name: view.Name, Class: view.Class}
 			if !seen[entry] {
 				seen[entry] = true
-				views = append(views, entry)
+				preview.Views = append(preview.Views, entry)
 			}
 		}
 	}
-	return views, nil
+	preview.ResponsePolicyZones = changedResponsePolicyZones(prior, next)
+	return nil
 }

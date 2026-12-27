@@ -48,14 +48,15 @@ type MasterFileSource struct {
 // MasterFile is a text zone snapshot. Its source bytes can be used by a
 // source editor and to record base revisions for all read dependencies.
 type MasterFile struct {
-	id       ZoneID
-	path     string
-	files    map[string]*masterSource
-	paths    []string
-	includes []Include
-	targets  map[string]string
-	visits   map[string]int
-	records  []masterRecord
+	syntheticPositions bool
+	id                 ZoneID
+	path               string
+	files              map[string]*masterSource
+	paths              []string
+	includes           []Include
+	targets            map[string]string
+	visits             map[string]int
+	records            []masterRecord
 }
 
 func (m *MasterFile) Zone() ZoneID { return m.id }
