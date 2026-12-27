@@ -128,38 +128,42 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 templ draftValidation(locale localize.Locale, validation bind.DraftValidation) {
 	<section class="bind-panel" aria-labelledby="draft-validation-title">
 		<h2 id="draft-validation-title">{ locale.Text("BindDraftValidation") }</h2>
-		<ul>
-			for _, check := range validation.Checks {
-				<li>
-					<code>{ check.Command }</code>
-					if check.Zone.Name != "" {
-						· <code>{ check.Zone.Name } · { check.Zone.View } · { check.Zone.Class }</code>
-					}
-					if check.Passed {
-						<span class="bind-note">{ locale.Text("BindDraftCheckPassed") }</span>
-					} else {
-						<span class="bind-issue">{ locale.Text("BindDraftCheckFailed") }</span>
-					}
-					if len(check.Diagnostics) > 0 {
-						<ul>
-							for _, diagnostic := range check.Diagnostics {
-								<li>
-									if diagnostic.Source.File != "" {
-										<code>{ diagnostic.Source.File + ":" + strconv.Itoa(diagnostic.Source.Line) }</code>
-									}
-									if diagnostic.Message != "" {
-										{ diagnostic.Message }
-									} else {
-										{ locale.Text("BindDraftCheckDiagnostic") }
-									}
-								</li>
-							}
-						</ul>
-					}
-				</li>
-			}
-		</ul>
+		@bindChecks(locale, validation.Checks)
 	</section>
+}
+
+templ bindChecks(locale localize.Locale, checks []bind.DraftCheck) {
+	<ul>
+		for _, check := range checks {
+			<li>
+				<code>{ check.Command }</code>
+				if check.Zone.Name != "" {
+					· <code>{ check.Zone.Name } · { check.Zone.View } · { check.Zone.Class }</code>
+				}
+				if check.Passed {
+					<span class="bind-note">{ locale.Text("BindDraftCheckPassed") }</span>
+				} else {
+					<span class="bind-issue">{ locale.Text("BindDraftCheckFailed") }</span>
+				}
+				if len(check.Diagnostics) > 0 {
+					<ul>
+						for _, diagnostic := range check.Diagnostics {
+							<li>
+								if diagnostic.Source.File != "" {
+									<code>{ diagnostic.Source.File + ":" + strconv.Itoa(diagnostic.Source.Line) }</code>
+								}
+								if diagnostic.Message != "" {
+									{ diagnostic.Message }
+								} else {
+									{ locale.Text("BindDraftCheckDiagnostic") }
+								}
+							</li>
+						}
+					</ul>
+				}
+			</li>
+		}
+	</ul>
 }
 
 templ draftConfirmation(locale localize.Locale, data DraftPageData) {

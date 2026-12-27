@@ -172,7 +172,7 @@ func (row storedEvent) entry() Entry {
 		validID = zoneID(row.TargetID)
 	case access.Operations:
 		switch entry.Action {
-		case StartService, StopService, RestartService:
+		case StartService, StopService, RestartService, Reconfigure, FlushCache, FlushCacheName, FlushCacheTree, QueryDNS:
 			validID = appconfig.ValidServiceUnit(row.TargetID)
 		}
 	case access.Overview, access.Administration, access.Journal, access.Session, access.Preferences, access.HTTP:

@@ -121,11 +121,16 @@ func (b *Instance) probeVersion(ctx context.Context, program string) ToolProbe {
 }
 
 func (b *Instance) probeRNDC(ctx context.Context) ToolProbe {
+	_, err := b.rndcHelp(ctx)
+	return ToolProbe{Path: b.cfg.Tools.RNDC, ProbeCheck: probeCheck(err)}
+}
+
+func (b *Instance) rndcHelp(ctx context.Context) (string, error) {
 	out, err := b.runner.run(ctx, "/", b.cfg.Tools.RNDC, "-h")
 	if err == nil && !strings.HasPrefix(out.stderr, "Usage: rndc ") {
 		err = errUsage
 	}
-	return ToolProbe{Path: b.cfg.Tools.RNDC, ProbeCheck: probeCheck(err)}
+	return out.stderr, err
 }
 
 func (roots rootSet) probe(mode uint32) []PathProbe {

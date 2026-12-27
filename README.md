@@ -224,6 +224,23 @@ refresh a secondary or retransfer it at the same serial. A successful action
 in the journal records BIND's acceptance of the request. The status log and
 live SOA serial show the observed transfer result for that class and view.
 
+### Configuration checks and DNS diagnostics
+
+Administrators can check the files on disk from **Operations**. The check
+uses `named-checkconf` and `named-checkconf -z` through the same private
+workspace as draft validation. **Reconfigure BIND** runs those checks before
+`rndc reconfig`. **Reload a static primary zone** checks its masterfile,
+reloads the selected zone, class and view, and shows the serial BIND reports
+for that target. The actions share the lock used by draft activation.
+
+Cache controls appear for the view-scoped commands advertised by the
+installed `rndc`. Choose a view with a unique name. Views sharing its cache
+are also affected. **DNS diagnostics** sends ordinary queries without
+recursion to the destination and optional source IP in `BIND_DNS_TARGETS`.
+The implicit IN view defaults to `127.0.0.1:53`. The result shows the
+response code, authoritative flag and bounded record sections.
+[BIND administrator manual](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#rndc-name-server-control-utility)
+
 ### Optional systemd service control
 
 **Operations** shows the observed load and runtime state of `BIND_UNIT` from
@@ -326,7 +343,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test` | Generate templ and run the Go tests |
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
-| `make test-bind-browser` | Drive the static-zone workflow in Chromium against BIND on isolated Trixie |
+| `make test-bind-browser` | Drive the static-zone workflow and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
@@ -354,7 +371,7 @@ Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and R
 
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
 
-Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The test verifies SOA and record answers through the appropriate view and checks the zone table and download as a reader with an individual zone grant.
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view, check the zone table and download as a reader with an individual zone grant, and run configuration, reload, cache and DNS actions under the nonce CSP.
 
 Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,

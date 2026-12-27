@@ -39,19 +39,23 @@ func (v DraftValidation) Passed() bool {
 // ValidateDraft checks proposed bytes without replacing live files. It keeps
 // the checker's initial and effective working directories and substitutes
 // private copies at the resolved include and masterfile operands.
-func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result DraftValidation, err error) {
+func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (DraftValidation, error) {
 	if draft == nil {
-		return result, ErrDraftChange
+		return DraftValidation{}, ErrDraftChange
 	}
 	if len(draft.files) == 0 {
-		return result, nil
+		return DraftValidation{}, nil
 	}
+	return b.validateConfiguration(ctx, draft)
+}
+
+func (b *Instance) validateConfiguration(ctx context.Context, draft *Draft) (result DraftValidation, err error) {
 	inputs := newCandidateInputs(b, draft)
 	scan, err := b.scanConfigFrom(ctx, inputs.open)
 	if err != nil {
 		return result, err
 	}
-	if !slices.Equal(draft.configPaths, configPaths(scan.main, scan.directory, scan.includes)) {
+	if draft != nil && !slices.Equal(draft.configPaths, configPaths(scan.main, scan.directory, scan.includes)) {
 		return result, ErrDraftConflict
 	}
 	workspace, err := openCandidateWorkspace(b.cfg.StateDir, inputs)
@@ -67,7 +71,7 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 	confSource := Source{File: main.source, Line: 1}
 	// The checker's -c flag suppresses loading shared libraries from
 	// plugin declarations while still checking BIND configuration syntax.
-	conf, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf"}, confSource,
+	conf, _, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf"}, confSource,
 		b.cfg.WorkDir, b.cfg.Tools.CheckConf, "-c", main.path())
 	result.Checks = append(result.Checks, conf)
 	if err != nil || !conf.Passed {
@@ -81,13 +85,15 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 	if err != nil {
 		return result, err
 	}
-	if err := inputs.verifyBases(ctx, draft); err != nil {
-		return result, err
+	if draft != nil {
+		if err := inputs.verifyBases(ctx, draft); err != nil {
+			return result, err
+		}
 	}
-	load, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf -z"}, confSource,
+	load, _, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkconf -z"}, confSource,
 		b.cfg.WorkDir, b.cfg.Tools.CheckConf, "-c", "-z", main.path())
 	result.Checks = append(result.Checks, load)
-	if err != nil {
+	if err != nil || draft == nil {
 		return result, err
 	}
 	affected := make(map[ZoneID]bool, len(draft.preview.Zones))
@@ -101,15 +107,7 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 		if !affected[id] || !candidate.zone.IsStaticPrimary() {
 			continue
 		}
-		format := "text"
-		if candidate.raw {
-			format = "raw"
-		}
-		// The configured integrity and name-check policies are checked by
-		// -z. The direct file check does not need to resolve external names.
-		check, err := workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkzone", Zone: id},
-			Source{File: candidate.master.source, Line: 1}, scan.directory, b.cfg.Tools.CheckZone,
-			"-i", "none", "-k", "ignore", "-f", format, "-c", id.Class, "--", id.Name, candidate.master.path())
+		check, _, err := b.checkCandidateZone(ctx, workspace, scan.directory, candidate)
 		result.Checks = append(result.Checks, check)
 		if err != nil {
 			return result, err
@@ -118,13 +116,26 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (result Draf
 	return result, nil
 }
 
+func (b *Instance) checkCandidateZone(ctx context.Context, workspace *candidateWorkspace, directory string, candidate candidateZone) (DraftCheck, commandResult, error) {
+	format := "text"
+	if candidate.raw {
+		format = "raw"
+	}
+	id := candidate.zone.ID
+	// The direct file check does not need to resolve external names.
+	// The configured integrity and name checks run in named-checkconf -z or named.
+	return workspace.check(ctx, b.runner, DraftCheck{Command: "named-checkzone", Zone: id},
+		Source{File: candidate.master.source, Line: 1}, directory, b.cfg.Tools.CheckZone,
+		"-i", "none", "-k", "ignore", "-f", format, "-c", id.Class, "--", id.Name, candidate.master.path())
+}
+
 const draftDiagnosticLimit = 32
 
-func (c *candidateWorkspace) check(ctx context.Context, runner commandRunner, check DraftCheck, fallback Source, dir, tool string, args ...string) (DraftCheck, error) {
+func (c *candidateWorkspace) check(ctx context.Context, runner commandRunner, check DraftCheck, fallback Source, dir, tool string, args ...string) (DraftCheck, commandResult, error) {
 	output, err := runner.runCaptured(ctx, dir, []*os.File{c.handle}, tool, args...)
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() < 0) {
-		return check, err
+		return check, commandResult{}, err
 	}
 	check.Passed = err == nil
 	for _, stream := range []string{output.stdout, output.stderr} {
@@ -135,7 +146,7 @@ func (c *candidateWorkspace) check(ctx context.Context, runner commandRunner, ch
 			}) {
 				check.Diagnostics = append(check.Diagnostics, diagnostic)
 				if len(check.Diagnostics) == draftDiagnosticLimit {
-					return check, nil
+					return check, output, nil
 				}
 			}
 		}
@@ -143,7 +154,7 @@ func (c *candidateWorkspace) check(ctx context.Context, runner commandRunner, ch
 	if !check.Passed && len(check.Diagnostics) == 0 {
 		check.Diagnostics = append(check.Diagnostics, DraftDiagnostic{Source: fallback})
 	}
-	return check, nil
+	return check, output, nil
 }
 
 func (c *candidateWorkspace) positionedDiagnostic(line string) (DraftDiagnostic, bool) {

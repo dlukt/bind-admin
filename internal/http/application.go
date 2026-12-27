@@ -47,6 +47,7 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 	h.registerConfigurationSource(mux)
 	h.registerAdministration(mux)
 	h.registerSystemd(mux)
+	h.registerOperations(mux)
 
 	login := endpoint{
 		rule: access.Rule{Object: sessionObject}, action: journal.SignIn,
@@ -87,7 +88,7 @@ func (h *handler) renderSection(
 	page := h.applicationPage(r, section, status, message)
 	switch section.Path {
 	case "/", layouts.OperationsPath:
-		h.renderService(w, r, page, status)
+		h.renderService(w, r, page, status, pages.OperationResult{})
 	case "/configuration":
 		h.renderConfiguration(w, r, page, status)
 	case "/zones":
