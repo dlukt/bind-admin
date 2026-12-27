@@ -44,6 +44,7 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 	}, h.zoneDetail))
 	h.registerZoneWorkflow(mux)
 	h.registerZoneTransfers(mux)
+	h.registerCatalogZones(mux)
 	h.registerConfigurationSource(mux)
 	h.registerAdministration(mux)
 	h.registerSystemd(mux)

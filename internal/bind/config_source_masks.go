@@ -25,6 +25,9 @@ func (scan *configScan) configSourceSecrets() map[string][]configSourceMask {
 				"session-keyfile", "pkcs11-uri", "database", "plugin", "dyndb", "dnsrps-options":
 				scan.maskConfigArguments(masks, stmt)
 			}
+			for _, provider := range stmt.rpzProviderOptions {
+				scan.addConfigSourceMask(masks, provider.start, provider.end, "dnsrps-options")
+			}
 			collect(stmt.body)
 		}
 	}
@@ -47,13 +50,17 @@ func (scan *configScan) maskConfigArguments(masks map[string][]configSourceMask,
 			end = stmt.open
 		}
 	}
+	scan.addConfigSourceMask(masks, start, end, stmt.keyword)
+}
+
+func (scan *configScan) addConfigSourceMask(masks map[string][]configSourceMask, start, end configPosition, kind string) {
 	if start.file == nil {
 		return
 	}
 	add := func(from configPosition, end int) {
 		if from.offset < end {
 			path := from.file.path
-			masks[path] = append(masks[path], configSourceMask{textSpan{from.offset, end}, stmt.keyword})
+			masks[path] = append(masks[path], configSourceMask{textSpan{from.offset, end}, kind})
 		}
 	}
 	// The argument or opaque text can start in a fragment and finish in

@@ -24,13 +24,14 @@ type draftActivationPlan struct {
 }
 
 type draftActivationZone struct {
-	ID        ZoneID
-	Secondary bool
-	Kind      namedzone.ZoneType
-	Before    *activationZoneImage
-	After     *activationZoneImage
-	BeforeSOA *activationSOASource
-	Initial   DraftZoneObservation
+	ID             ZoneID
+	Secondary      bool
+	Kind           namedzone.ZoneType
+	ResponsePolicy bool
+	Before         *activationZoneImage
+	After          *activationZoneImage
+	BeforeSOA      *activationSOASource
+	Initial        DraftZoneObservation
 }
 
 type activationZoneImage struct {
@@ -118,10 +119,15 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 			plan.Zones = append(plan.Zones, zone)
 			continue
 		}
-		if _, err := b.dnsViewTarget(change.ID); err != nil {
-			return nil, &DraftActivationError{Operation: "dns-target", Zone: change.ID, Err: err}
+		zone := draftActivationZone{ID: change.ID, ResponsePolicy: oldInventory.servesResponsePolicyData(change.ID) ||
+			newInventory.servesResponsePolicyData(change.ID)}
+		// Direct queries to policy data can be refused by ACL or affected by
+		// rewriting. RNDC verifies the installed policy-zone serial by view.
+		if !zone.ResponsePolicy {
+			if _, err := b.dnsViewTarget(change.ID); err != nil {
+				return nil, &DraftActivationError{Operation: "dns-target", Zone: change.ID, Err: err}
+			}
 		}
-		zone := draftActivationZone{ID: change.ID}
 		oldMaster, err := activationMaster(ctx, before, oldInventory, change.ID, plan.MasterPaths)
 		if err != nil && change.Declaration != DraftRemove {
 			return nil, err
@@ -224,7 +230,9 @@ func activationImage(master *MasterFile, draft *Draft, inventory *Inventory, id 
 	}
 	entry := apices[0]
 	image.SOA = entry.rr.(*dns.SOA)
-	image.Witness = activationWitness(master, draft, inventory, id)
+	if !inventory.servesResponsePolicyData(id) {
+		image.Witness = activationWitness(master, draft, inventory, id)
+	}
 	if len(apices) != 1 || master.checkRecordPosition(entry) != nil {
 		return image, nil
 	}

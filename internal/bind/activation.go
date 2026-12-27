@@ -38,13 +38,14 @@ type DraftActivation struct {
 }
 
 type DraftZoneObservation struct {
-	Zone         ZoneID
-	ControlState string
-	LoadedSerial *uint32
-	DNSSerial    *uint32
-	DNSVerified  bool
-	Secondary    bool
-	Kind         namedzone.ZoneType
+	Zone           ZoneID
+	ControlState   string
+	LoadedSerial   *uint32
+	DNSSerial      *uint32
+	DNSVerified    bool
+	Secondary      bool
+	Kind           namedzone.ZoneType
+	ResponsePolicy bool
 }
 
 // DraftActivationError identifies a failed operation without including raw
@@ -62,7 +63,9 @@ func (e *DraftActivationError) Error() string {
 func (e *DraftActivationError) Unwrap() error { return e.Err }
 
 func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZone) (DraftZoneObservation, error) {
-	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary, Kind: target.Kind}
+	observation := DraftZoneObservation{
+		Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary, Kind: target.Kind, ResponsePolicy: target.ResponsePolicy,
+	}
 	kind := target.Kind
 	if kind == "" {
 		kind = namedzone.ZonePrimary
@@ -181,7 +184,7 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 		if err != nil && failure == nil {
 			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
 		}
-		if !zone.Secondary && zone.Kind == "" {
+		if !zone.Secondary && zone.Kind == "" && !zone.ResponsePolicy {
 			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
 			observation.DNSVerified = err == nil
 			if err != nil && failure == nil {

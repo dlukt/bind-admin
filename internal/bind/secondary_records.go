@@ -24,7 +24,10 @@ func (b *Instance) ReadSecondaryFile(ctx context.Context, workingDir string, zon
 	if zone.MasterFile == nil {
 		return nil, ErrSecondaryFileMissing
 	}
-	format := "raw"
+	return b.readStoredZoneFile(ctx, workingDir, zone, "raw")
+}
+
+func (b *Instance) readStoredZoneFile(ctx context.Context, workingDir string, zone Zone, format string) (*MasterFile, error) {
 	if options := zone.EffectiveOptions["masterfile-format"]; len(options) == 1 {
 		word, err := options[0].statement.word()
 		if err != nil {
@@ -36,13 +39,13 @@ func (b *Instance) ReadSecondaryFile(ctx context.Context, workingDir string, zon
 	case "text":
 		return b.ReadMasterFile(ctx, workingDir, zone.ID, zone.MasterFile.Path)
 	case "raw":
-		return b.readRawSecondaryFile(ctx, workingDir, zone)
+		return b.readRawZoneFile(ctx, workingDir, zone)
 	default:
 		return nil, ErrMasterSyntax
 	}
 }
 
-func (b *Instance) readRawSecondaryFile(ctx context.Context, workingDir string, zone Zone) (*MasterFile, error) {
+func (b *Instance) readRawZoneFile(ctx context.Context, workingDir string, zone Zone) (*MasterFile, error) {
 	file, path, err := b.OpenRead(workingDir, zone.MasterFile.Path)
 	if err != nil {
 		return nil, err
@@ -68,12 +71,17 @@ func (b *Instance) readRawSecondaryFile(ctx context.Context, workingDir string, 
 	if err != nil {
 		return nil, err
 	}
-	return scanMasterFile(ctx, zone.ID, path, func(requested string, _ int64) (string, string, error) {
+	master, err := scanMasterFile(ctx, zone.ID, path, func(requested string, _ int64) (string, string, error) {
 		if requested != path {
 			return "", "", ErrMasterSyntax
 		}
 		return path, output.stdout, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	master.syntheticPositions = true
+	return master, nil
 }
 
 func (m *MasterFile) SOASerial() *uint32 {

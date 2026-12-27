@@ -114,6 +114,10 @@ type ZoneDetailsData struct {
 	LogProblem       string
 	SecondaryEditURL string
 	ClassicEditURL   string
+	CatalogURL       string
+	PolicyZone       bool
+	PolicySource     bind.Source
+	PolicySettings   bool
 	TransferActions  []bind.ZoneTransferAction
 	TransferProblem  string
 	CSRF             string

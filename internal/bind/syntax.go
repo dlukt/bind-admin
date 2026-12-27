@@ -90,12 +90,17 @@ type positionedConfigToken struct {
 	pos configPosition
 }
 
+type configOpaqueRange struct {
+	start, end configPosition
+}
+
 type configStatement struct {
 	start, open, close, end configPosition
 	argument                configPosition
 	keyword                 string
 	head, trailing          string
 	opaque                  string
+	rpzProviderOptions      []configOpaqueRange
 	argumentFiles           []string
 	body                    []configStatement
 }
@@ -185,6 +190,7 @@ func (s *configScan) readBody(ctx context.Context, scope configScope, open confi
 
 func (s *configScan) readStatement(ctx context.Context, token positionedConfigToken, scope configScope, depth int) (configStatement, error) {
 	stmt := configStatement{start: token.pos}
+	var trailingWord string
 	if token.kind == 'w' {
 		stmt.keyword = strings.ToLower(token.raw)
 	}
@@ -193,6 +199,12 @@ func (s *configScan) readStatement(ctx context.Context, token positionedConfigTo
 		case 0, '}':
 			return configStatement{}, stmt.start.problem(syntaxError("statement is missing a semicolon"))
 		case 'w', '"':
+			if stmt.hasBlock() {
+				trailingWord = ""
+				if token.kind == 'w' {
+					trailingWord = strings.ToLower(token.raw)
+				}
+			}
 			if !stmt.hasBlock() && stmt.argument.file == nil && token.pos != stmt.start {
 				stmt.argument = token.pos
 			}
@@ -236,7 +248,8 @@ func (s *configScan) readStatement(ctx context.Context, token positionedConfigTo
 			var body []configStatement
 			var close configPosition
 			var err error
-			if isOpaqueBlock(stmt.keyword) {
+			providerOptions := !firstBlock && stmt.keyword == responsePolicyDirective && trailingWord == "dnsrps-options"
+			if isOpaqueBlock(stmt.keyword) || providerOptions {
 				close, err = s.readOpaqueBlock(ctx, token.pos, depth)
 			} else {
 				body, close, err = s.readBody(ctx, childScope, token.pos, depth+1)
@@ -244,6 +257,10 @@ func (s *configScan) readStatement(ctx context.Context, token positionedConfigTo
 			if err != nil {
 				return configStatement{}, err
 			}
+			if providerOptions {
+				stmt.rpzProviderOptions = append(stmt.rpzProviderOptions, configOpaqueRange{token.pos, close.afterDelimiter()})
+			}
+			trailingWord = ""
 			if firstBlock {
 				stmt.body, stmt.close = body, close
 			}

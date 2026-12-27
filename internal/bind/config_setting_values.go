@@ -13,6 +13,8 @@ const ConfigSettingValueLimit = 4096
 func readConfigSetting(spec configSettingSpec, stmt configStatement, http bool) (ConfigSettingInput, bool) {
 	var input ConfigSettingInput
 	switch spec.format {
+	case ConfigResponsePolicySetting:
+		return readResponsePolicySetting(stmt)
 	case ConfigChoiceSetting, ConfigPortSetting, ConfigPathSetting:
 		var err error
 		input.Value, err = stmt.word()
@@ -138,6 +140,8 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 	}
 	var head string
 	switch row.Format {
+	case ConfigResponsePolicySetting:
+		return responsePolicyText(input)
 	case ConfigChoiceSetting:
 		if !slices.Contains(row.Choices, input.Value) {
 			return "", ErrConfigSettingValue

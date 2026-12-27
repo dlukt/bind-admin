@@ -199,6 +199,10 @@ templ configurationSettingForm(page layouts.ApplicationPage, data ConfigurationS
 					<p class="bind-note">{ page.Locale.Text("BindSettingListenerTLSHelp") }</p>
 				}
 				@settingEntries(page.Locale, "BindSettingAddresses", "BindSettingAddressesHelp", row.Value.Entries)
+			case bind.ConfigResponsePolicySetting:
+				@settingEntries(page.Locale, "BindSettingPolicyEntries", "BindSettingPolicyEntriesHelp", row.Value.Entries)
+				<p class="bind-note">{ page.Locale.Text("BindSettingPolicyExample") } <code>zone "policy.example";</code></p>
+				@settingTextInput(page.Locale, "value", "BindSettingPolicyModifiers", row.Value.Value, false)
 			case bind.ConfigForwarderSetting:
 				<div class="bind-fields">
 					@settingPortInput(page.Locale, "port", row.Value.Port, false)
