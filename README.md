@@ -352,7 +352,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test` | Generate templ and run the Go tests |
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
-| `make test-bind-browser` | Drive the static-zone workflow and operations in Chromium against BIND on isolated Trixie |
+| `make test-bind-browser` | Drive static-zone editing, configuration settings and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
 | `make test-bind-classic` | Verify classic zone forms, actions, and shared views with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
@@ -368,6 +368,43 @@ Browser regression tests run with `make test` when Chromium is available. Set `C
 
 For automatic server restart, run `make dev-watch`. Air is pinned as a module tool, so no separate install is needed. Air rebuilds embedded assets and restarts the server. Refresh the browser after the restart.
 
+## Logging, statistics, access policies and credentials
+
+Open **Configuration → Server and view settings** and select a scope.
+Global options and views support transfer, update and update-forwarding ACLs.
+A Primary zone also supports ordered update policies or BIND's `local` policy.
+Transfer forms accept address and TSIG key references with optional port and
+transport. For a Secondary or Mirror, the zone scope offers update forwarding
+instead of the Primary update policy.
+
+Create a logging channel before using its name in a logging category. File
+destinations resolve against BIND's working directory and require an approved
+`BIND_WRITE_ROOTS` path. BIND statistics channels require JSON or XML support.
+The form starts with a loopback listener and a loopback access rule.
+
+Provision TSIG keys and TLS profiles on the BIND host. Attach an absolute path
+to a file in `BIND_READ_ROOTS` containing one complete `key` or `tls`
+declaration. TSIG files and TLS private keys may allow group access. Keep
+them inaccessible to other users. Attach a key globally or within a view
+and refer to its name in the policy. TLS profiles reference PEM files under
+`BIND_READ_ROOTS`. Select the profile by name in listener or upstream
+settings. Rotate private key material on the host. The forms expose TSIG
+algorithms and TLS options such as protocols, while source and diff views
+mask key material and TLS credential paths.
+
+The BIND adapter offers server-side projections for later operations.
+`Inventory.FindZones` and `Zone.EffectiveOptions` give the effective
+`allow-update`, `update-policy` and transfer options in the selected view.
+`configTSIGDeclarations` locates TSIG identity, algorithm and secret operands
+within a parsed top-level or view block. A DNS UPDATE caller must select an
+operator-authorized key for the target zone and keep the secret inside the
+adapter. `Instance.ConfiguredLogFiles` lists approved file destinations
+with their declaration positions. Reopen files with `Instance.OpenRead`
+to apply the read grant again. `Instance.StatisticsListeners` gives the
+configured listen address, port and declaration. A statistics reader must
+use an approved local endpoint, including when a listener has a wildcard
+address.
+
 ## BIND integration smoke test
 
 Use Docker with BuildKit to run the smoke test on Debian 13 Trixie. The default variant installs `bind9`, `bind9-utils`, and `bind9-dnsutils` from the Debian repositories. The `isc` variant builds the pinned ISC 9.20.32 release from source and verifies its archive checksum. [ISC release archive](https://ftp.isc.org/isc/bind9/9.20.32/)
@@ -381,7 +418,7 @@ Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and R
 
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
 
-Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view, check the zone table and download as a reader with an individual zone grant, and run configuration, reload, cache and DNS actions under the nonce CSP.
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP.
 
 Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,

@@ -83,6 +83,7 @@ type Draft struct {
 	baseConfigPaths []string
 	configPaths     []string
 	masterPaths     map[string]string
+	servicePaths    map[configServiceFile]string
 	retainedMasters map[string]bool
 	transferFiles   map[string]bool
 	serials         []draftSOASerial

@@ -21,7 +21,7 @@ func (scan *configScan) configSourceSecrets() map[string][]configSourceMask {
 	collect = func(stmts []configStatement) {
 		for _, stmt := range stmts {
 			switch stmt.keyword {
-			case "secret", "cookie-secret", "key-file", "cert-file", "ca-file",
+			case "secret", "cookie-secret", "key-file", "cert-file", "ca-file", "dhparam-file",
 				"session-keyfile", "pkcs11-uri", "database", "plugin", "dyndb", "dnsrps-options":
 				scan.maskConfigArguments(masks, stmt)
 			}

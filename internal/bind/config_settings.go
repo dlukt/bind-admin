@@ -9,27 +9,43 @@ import (
 )
 
 var (
-	ErrConfigSettingTarget = errors.New("configuration setting cannot be edited in a form")
-	ErrConfigSettingValue  = errors.New("invalid configuration setting value")
+	ErrConfigSettingTarget      = errors.New("configuration setting cannot be edited in a form")
+	ErrConfigSettingValue       = errors.New("invalid configuration setting value")
+	ErrConfigSettingReference   = errors.New("configuration requires an approved file reference")
+	ErrConfigSettingCredentials = errors.New("invalid TLS credential files")
 )
 
 const (
-	ConfigOptionsScope = "options"
-	ConfigViewScope    = "view"
-	ConfigACLScope     = "acl"
-	ConfigNewViewScope = "new-view"
-	ConfigNewACLScope  = "new-acl"
+	ConfigOptionsScope    = "options"
+	ConfigViewScope       = "view"
+	ConfigACLScope        = "acl"
+	ConfigNewViewScope    = "new-view"
+	ConfigNewACLScope     = "new-acl"
+	ConfigZoneScope       = "zone"
+	ConfigLoggingScope    = "logging"
+	ConfigStatisticsScope = "statistics-channels"
+	ConfigTSIGScope       = "tsig"
+	ConfigTLSScope        = "tls"
+	ConfigNewTLSScope     = "new-tls"
 )
 
 const (
-	ConfigChoiceSetting    = "choice"
-	ConfigPortSetting      = "port"
-	ConfigPathSetting      = "path"
-	ConfigAddressSetting   = "addresses"
-	ConfigListenerSetting  = "listener"
-	ConfigForwarderSetting = "forwarders"
-	ConfigACLSetting       = "acl"
-	ConfigViewSetting      = "view"
+	ConfigChoiceSetting       = "choice"
+	ConfigPortSetting         = "port"
+	ConfigPathSetting         = "path"
+	ConfigAddressSetting      = "addresses"
+	ConfigListenerSetting     = "listener"
+	ConfigForwarderSetting    = "forwarders"
+	ConfigACLSetting          = "acl"
+	ConfigViewSetting         = "view"
+	ConfigTransferSetting     = "transfer"
+	ConfigUpdatePolicySetting = "update-policy"
+	ConfigLogChannelSetting   = "log-channel"
+	ConfigLogCategorySetting  = "log-category"
+	ConfigStatisticSetting    = "statistic"
+	ConfigReferenceSetting    = "reference"
+	ConfigStringSetting       = "string"
+	ConfigListSetting         = "list"
 )
 
 type settingScopes uint8
@@ -71,15 +87,19 @@ var configSettingSpecs = []configSettingSpec{
 	{name: "tls-port", group: "transports", format: ConfigPortSetting, scopes: globalSetting},
 	{name: "http-port", group: "transports", format: ConfigPortSetting, scopes: globalSetting, httpOnly: true},
 	{name: "https-port", group: "transports", format: ConfigPortSetting, scopes: globalSetting, httpOnly: true},
+	allowTransferSpec,
+	allowUpdateSpec,
+	updateForwardSpec,
 }
 
 // ConfigSettings projects the supported controls from one physical snapshot
 // of the include graph. The configuration edit permission is required for it.
 type ConfigSettings struct {
-	Version   string
-	Supported bool
-	HTTP      bool
-	Scopes    []ConfigSettingScope
+	Version    string
+	Supported  bool
+	HTTP       bool
+	Statistics bool
+	Scopes     []ConfigSettingScope
 
 	scan        *configScan
 	secrets     map[string][]configSourceMask
@@ -88,13 +108,14 @@ type ConfigSettings struct {
 }
 
 type ConfigSettingScope struct {
-	Kind, Name, Class string
-	Source            Source
-	Settings          []ConfigSetting
+	Kind, Name, Class, View string
+	Source                  Source
+	Settings                []ConfigSetting
 }
 
 type ConfigSetting struct {
 	Name, Group, Format string
+	Label               string
 	Choices             []string
 	Value               ConfigSettingInput
 	Source, Inherited   Source
@@ -110,6 +131,8 @@ type ConfigSetting struct {
 type ConfigSettingInput struct {
 	Value, Name, Class     string
 	Port, Proxy, TLS, HTTP string
+	Transport              string
+	Log                    ConfigLogInput
 	Entries                string
 	Remove                 bool
 }
@@ -123,7 +146,7 @@ func (b *Instance) ConfigSettings(ctx context.Context) (*ConfigSettings, error) 
 		scan: scan, secrets: scan.configSourceSecrets(), occurrences: configSourceOccurrences(scan),
 		writable: make(map[string]bool),
 	}
-	settings.Version, settings.Supported, settings.HTTP = b.configSettingsVersion(ctx)
+	settings.Version, settings.Supported, settings.HTTP, settings.Statistics = b.configSettingsVersion(ctx)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -160,10 +183,13 @@ func (b *Instance) ConfigSettings(ctx context.Context) (*ConfigSettings, error) 
 			if class == "" {
 				class = "IN"
 			}
+			options := collectOptions(stmt.body)
+			rows := settings.blockSettings(viewSetting, options, globalOptions, stmt.close)
+			rows = append(rows, settings.keySettings(stmt.body, stmt.close)...)
 			settings.Scopes = append(settings.Scopes, ConfigSettingScope{
-				Kind: ConfigViewScope, Name: name, Class: class, Source: stmt.source(),
-				Settings: settings.blockSettings(viewSetting, collectOptions(stmt.body), globalOptions, stmt.close),
+				Kind: ConfigViewScope, Name: name, Class: class, Source: stmt.source(), Settings: rows,
 			})
+			settings.addZonePolicyScopes(stmt.body, name, class, overlayOptions(globalOptions, options))
 		case "acl":
 			name, rest, err := nextConfigToken(stmt.arguments())
 			if err != nil || !name.isWord() || skipTrivia(rest) != "" || !plainBlock(stmt) {
@@ -175,6 +201,8 @@ func (b *Instance) ConfigSettings(ctx context.Context) (*ConfigSettings, error) 
 			})
 		}
 	}
+	settings.addZonePolicyScopes(scan.statements, DefaultView, "IN", globalOptions)
+	settings.addServiceSettings(end)
 	for _, spec := range []configSettingSpec{{name: "acl", format: ConfigACLSetting}, {name: "view", format: ConfigViewSetting}} {
 		row := settings.newSetting(spec, end)
 		settings.Scopes = append(settings.Scopes, ConfigSettingScope{
@@ -186,22 +214,26 @@ func (b *Instance) ConfigSettings(ctx context.Context) (*ConfigSettings, error) 
 
 // BIND 9.20 is the first supported stable branch. DNS over HTTP additionally
 // requires libnghttp2, which named reports in its build and linkage details.
-func (b *Instance) configSettingsVersion(ctx context.Context) (version string, supported, http bool) {
+func (b *Instance) configSettingsVersion(ctx context.Context) (version string, supported, http, stats bool) {
 	out, err := b.runner.run(ctx, "/", b.cfg.Tools.Named, "-V")
 	if err != nil {
-		return "", false, false
+		return "", false, false, false
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(out.stdout), "\n")
 	match := versionLine.FindStringSubmatch(first)
 	if len(match) == 0 {
-		return "", false, false
+		return "", false, false, false
 	}
 	version = match[1]
 	minor, err := strconv.Atoi(strings.SplitN(version, ".", 3)[1])
 	supported = err == nil && minor >= 20 && minor%2 == 0
 	http = supported && (strings.Contains(out.stdout, "\nlinked to libnghttp2 version:") ||
 		strings.Contains(out.stdout, "\ncompiled with libnghttp2 version:"))
-	return version, supported, http
+	stats = supported && (strings.Contains(out.stdout, "linked to libxml2 version:") ||
+		strings.Contains(out.stdout, "compiled with libxml2 version:") ||
+		strings.Contains(out.stdout, "linked to json-c version:") ||
+		strings.Contains(out.stdout, "compiled with json-c version:"))
+	return version, supported, http, stats
 }
 
 func (s *ConfigSettings) blockSettings(scope settingScopes, options, inherited OptionSet, insert configPosition) []ConfigSetting {
@@ -210,20 +242,26 @@ func (s *ConfigSettings) blockSettings(scope settingScopes, options, inherited O
 		if spec.scopes&scope == 0 {
 			continue
 		}
-		configured := options[spec.name]
-		if spec.httpOnly && !s.HTTP && len(configured) == 0 {
-			continue
+		rows = append(rows, s.optionSettings(spec, options, inherited, insert)...)
+	}
+	return rows
+}
+
+func (s *ConfigSettings) optionSettings(spec configSettingSpec, options, inherited OptionSet, insert configPosition) []ConfigSetting {
+	var rows []ConfigSetting
+	configured := options[spec.name]
+	if spec.httpOnly && !s.HTTP && len(configured) == 0 {
+		return nil
+	}
+	for _, option := range configured {
+		rows = append(rows, s.configuredSetting(spec, option.statement))
+	}
+	if len(configured) == 0 || spec.repeat {
+		row := s.newSetting(spec, insert)
+		if global := inherited[spec.name]; len(global) == 1 {
+			row.Inherited = global[0].Source
 		}
-		for _, option := range configured {
-			rows = append(rows, s.configuredSetting(spec, option.statement))
-		}
-		if len(configured) == 0 || spec.repeat {
-			row := s.newSetting(spec, insert)
-			if global := inherited[spec.name]; len(global) == 1 {
-				row.Inherited = global[0].Source
-			}
-			rows = append(rows, row)
-		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -232,7 +270,7 @@ func (s *ConfigSettings) newSetting(spec configSettingSpec, at configPosition) C
 	return ConfigSetting{
 		Name: spec.name, Group: spec.group, Format: spec.format, Choices: spec.choices,
 		Source: at.file.source(at.offset, at.offset), insertion: at,
-		Editable:     s.Supported && s.writable[at.file.path] && s.occurrences[at.file.path] <= 1,
+		Editable:     s.settingsAvailable(spec) && s.writable[at.file.path] && s.occurrences[at.file.path] <= 1,
 		SourceEditor: s.writable[at.file.path],
 	}
 }
@@ -254,9 +292,13 @@ func (s *ConfigSettings) configuredSetting(spec configSettingSpec, stmt configSt
 	value, ok := readConfigSetting(spec, stmt, s.HTTP)
 	if ok {
 		row.Value = value
-		row.Editable = s.Supported && s.writable[source.File] && (!spec.httpOnly || s.HTTP)
+		row.Editable = s.settingsAvailable(spec) && s.writable[source.File]
 	}
 	return row
+}
+
+func (s *ConfigSettings) settingsAvailable(spec configSettingSpec) bool {
+	return s.Supported && (!spec.httpOnly || s.HTTP) && (spec.format != ConfigStatisticSetting || s.Statistics)
 }
 
 func (s *ConfigSettings) hasSettingInclude(stmt configStatement) bool {

@@ -45,7 +45,7 @@ func (h *handler) showConfigurationSettings(w http.ResponseWriter, r *http.Reque
 		if scope < len(settings.Scopes) {
 			// These scopes have one form. Open it directly from the picker.
 			kind := settings.Scopes[scope].Kind
-			if index < 0 && (kind == bind.ConfigACLScope || kind == bind.ConfigNewACLScope || kind == bind.ConfigNewViewScope) {
+			if index < 0 && (kind == bind.ConfigACLScope || kind == bind.ConfigNewACLScope || kind == bind.ConfigNewViewScope || kind == bind.ConfigNewTLSScope) {
 				index = 0
 			}
 		}
@@ -103,9 +103,9 @@ func (h *handler) previewConfigurationSetting(w http.ResponseWriter, r *http.Req
 			if hmac.Equal([]byte(r.PostForm.Get("revision")), []byte(expected)) {
 				kind := settings.Scopes[scope].Kind
 				switch {
-				case (input.Remove && kind == bind.ConfigACLScope) || kind == bind.ConfigNewViewScope:
+				case (input.Remove && kind == bind.ConfigACLScope) || kind == bind.ConfigNewViewScope || kind == bind.ConfigNewTLSScope:
 					data.BackURL = layouts.ConfigurationSettingsPath
-				case !input.Remove:
+				case !input.Remove && settings.Scopes[scope].Settings[index].Format != bind.ConfigReferenceSetting:
 					data.BackURL = layouts.ConfigurationSettingsURL(scope, index)
 				}
 			} else {
@@ -149,6 +149,8 @@ func configurationSettingForm(r *http.Request) (int, int, bind.ConfigSettingInpu
 	fields := map[string]*string{
 		"value": &input.Value, "name": &input.Name, "class": &input.Class, "port": &input.Port,
 		"proxy": &input.Proxy, "tls": &input.TLS, "http": &input.HTTP, "entries": &input.Entries,
+		"transport": &input.Transport, "destination": &input.Log.Destination, "log-file": &input.Log.File,
+		"log-facility": &input.Log.Facility, "log-rotation": &input.Log.Rotation, "log-severity": &input.Log.Severity,
 	}
 	for name, values := range r.PostForm {
 		if len(values) != 1 {
@@ -184,6 +186,6 @@ func (h *handler) configSettingRevision(r *http.Request, settings *bind.ConfigSe
 	purpose := "configuration-setting\x00" + source.Path + "\x00" + string(source.Digest[:]) + "\x00" +
 		layouts.ConfigurationSettingsURL(scope, index) + "\x00" + settings.Scopes[scope].Kind + "\x00" + row.Name + "\x00" +
 		strconv.Itoa(row.Source.Offset) + "\x00" + strconv.Itoa(row.Source.End) + "\x00" +
-		settings.Version + "\x00" + strconv.FormatBool(settings.HTTP)
+		settings.Version + "\x00" + strconv.FormatBool(settings.HTTP) + "\x00" + strconv.FormatBool(settings.Statistics)
 	return h.csrfToken(purpose, requestIdentity(r).session)
 }

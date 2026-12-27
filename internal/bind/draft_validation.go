@@ -46,6 +46,9 @@ func (b *Instance) ValidateDraft(ctx context.Context, draft *Draft) (DraftValida
 	if len(draft.files) == 0 {
 		return DraftValidation{}, nil
 	}
+	if err := b.verifyConfigServiceFiles(ctx, draft); err != nil {
+		return DraftValidation{}, err
+	}
 	return b.validateConfiguration(ctx, draft)
 }
 

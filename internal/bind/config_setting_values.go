@@ -15,7 +15,7 @@ func readConfigSetting(spec configSettingSpec, stmt configStatement, http bool) 
 	switch spec.format {
 	case ConfigResponsePolicySetting:
 		return readResponsePolicySetting(stmt)
-	case ConfigChoiceSetting, ConfigPortSetting, ConfigPathSetting:
+	case ConfigChoiceSetting, ConfigPortSetting, ConfigPathSetting, ConfigStringSetting:
 		var err error
 		input.Value, err = stmt.word()
 		if err != nil {
@@ -32,12 +32,26 @@ func readConfigSetting(spec configSettingSpec, stmt configStatement, http bool) 
 				}
 			}
 		}
+	case ConfigLogChannelSetting:
+		return readLogChannel(stmt)
+	case ConfigStatisticSetting:
+		return readStatisticChannel(stmt)
+	case ConfigUpdatePolicySetting:
+		if word, _ := stmt.word(); strings.EqualFold(word, "local") {
+			return ConfigSettingInput{Value: "local"}, true
+		}
+		input.Value = "rules"
+		fallthrough
 	default:
 		if !plainBlock(stmt) {
 			return input, false
 		}
-		if spec.format == ConfigListenerSetting || spec.format == ConfigForwarderSetting {
+		if spec.format == ConfigListenerSetting || spec.format == ConfigForwarderSetting || spec.format == ConfigTransferSetting {
 			if !readSettingModifiers(spec.format, stmt.arguments(), &input) {
+				return input, false
+			}
+		} else if spec.format == ConfigLogCategorySetting {
+			if _, ok := configBlockName(stmt); !ok {
 				return input, false
 			}
 		} else if spec.format != ConfigACLSetting && stmt.arguments() != "" {
@@ -45,12 +59,12 @@ func readConfigSetting(spec configSettingSpec, stmt configStatement, http bool) 
 		}
 		body := stmt.open.file.text[stmt.open.offset+1 : stmt.close.offset]
 		var err error
-		input.Entries, err = configSettingList(body, spec.format != ConfigForwarderSetting)
+		input.Entries, err = configSettingList(body, settingAllowsNestedList(spec.format))
 		if err != nil {
 			return input, false
 		}
 	}
-	setting := ConfigSetting{Name: spec.name, Format: spec.format, Choices: spec.choices, Configured: true}
+	setting := ConfigSetting{Name: spec.name, Format: spec.format, Choices: spec.choices, Configured: true, statement: stmt}
 	_, err := setting.text(input, http)
 	return input, err == nil
 }
@@ -69,8 +83,14 @@ func readSettingModifiers(format, args string, input *ConfigSettingInput) bool {
 		switch strings.ToLower(key.raw) {
 		case "port":
 			field = &input.Port
+		case "transport":
+			if format == ConfigTransferSetting {
+				field = &input.Transport
+			}
 		case "tls":
-			field = &input.TLS
+			if format != ConfigTransferSetting {
+				field = &input.TLS
+			}
 		case "proxy":
 			if format == ConfigListenerSetting {
 				field = &input.Proxy
@@ -84,6 +104,9 @@ func readSettingModifiers(format, args string, input *ConfigSettingInput) bool {
 			return false
 		}
 		*field, args = value.value(), tail
+		if format == ConfigTransferSetting && field == &input.Transport {
+			input.Transport = strings.ToLower(input.Transport)
+		}
 	}
 	return true
 }
@@ -142,6 +165,30 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 	switch row.Format {
 	case ConfigResponsePolicySetting:
 		return responsePolicyText(input)
+	case ConfigLogChannelSetting:
+		return row.logChannelText(input)
+	case ConfigStatisticSetting:
+		return statisticChannelText(input)
+	case ConfigUpdatePolicySetting:
+		switch input.Value {
+		case "local":
+			return "update-policy local;", nil
+		case "rules":
+		default:
+			return "", ErrConfigSettingValue
+		}
+	case ConfigLogCategorySetting:
+		name, err := row.namedSettingOperand(input.Name)
+		if err != nil {
+			return "", err
+		}
+		head = name
+	case ConfigReferenceSetting:
+		token, err := quotedConfigSetting(input.Value)
+		if err != nil {
+			return "", err
+		}
+		return "include " + token + ";", nil
 	case ConfigChoiceSetting:
 		if !slices.Contains(row.Choices, input.Value) {
 			return "", ErrConfigSettingValue
@@ -152,7 +199,7 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 			return "", ErrConfigSettingValue
 		}
 		head = input.Value
-	case ConfigPathSetting:
+	case ConfigPathSetting, ConfigStringSetting:
 		token, err := quotedConfigSetting(input.Value)
 		if err != nil {
 			return "", err
@@ -166,7 +213,7 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 			}
 			head = name
 		}
-	case ConfigListenerSetting, ConfigForwarderSetting:
+	case ConfigListenerSetting, ConfigForwarderSetting, ConfigTransferSetting:
 		value, err := row.settingModifiers(input, http)
 		if err != nil {
 			return "", err
@@ -174,7 +221,7 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 		head = value
 	}
 	switch row.Format {
-	case ConfigChoiceSetting, ConfigPortSetting, ConfigPathSetting:
+	case ConfigChoiceSetting, ConfigPortSetting, ConfigPathSetting, ConfigStringSetting:
 		return row.Name + " " + head + ";", nil
 	case ConfigViewSetting:
 		if !slices.Contains([]string{"IN", "CH", "HS"}, input.Class) {
@@ -182,7 +229,7 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 		}
 		head += " " + input.Class
 	}
-	entries, err := configSettingList(input.Entries, row.Format != ConfigForwarderSetting)
+	entries, err := configSettingList(input.Entries, settingAllowsNestedList(row.Format))
 	if err != nil {
 		return "", err
 	}
@@ -190,6 +237,26 @@ func (row ConfigSetting) text(input ConfigSettingInput, http bool) (string, erro
 		entries = "match-clients { " + entries + " };"
 	}
 	return strings.TrimSpace(row.Name+" "+head) + " { " + entries + " };", nil
+}
+
+func settingAllowsNestedList(format string) bool {
+	switch format {
+	case ConfigForwarderSetting, ConfigUpdatePolicySetting, ConfigLogCategorySetting, ConfigListSetting:
+		return false
+	default:
+		return true
+	}
+}
+
+func (row ConfigSetting) namedSettingOperand(name string) (string, error) {
+	if row.Configured {
+		token, _, err := nextConfigToken(row.statement.arguments())
+		if err != nil || !token.isWord() {
+			return "", ErrConfigSettingValue
+		}
+		return token.raw, nil
+	}
+	return quotedConfigSetting(name)
 }
 
 func validConfigSettingPort(value string) bool {
@@ -236,6 +303,12 @@ func (row ConfigSetting) settingModifiers(input ConfigSettingInput, http bool) (
 		}
 		head = append(head, "port", input.Port)
 	}
+	if input.Transport != "" {
+		if format != ConfigTransferSetting || (input.Transport != "tcp" && input.Transport != "tls") {
+			return "", ErrConfigSettingValue
+		}
+		head = append(head, "transport", input.Transport)
+	}
 	if input.Proxy != "" {
 		if format != ConfigListenerSetting || (input.Proxy != "plain" && input.Proxy != "encrypted") {
 			return "", ErrConfigSettingValue
@@ -243,6 +316,9 @@ func (row ConfigSetting) settingModifiers(input ConfigSettingInput, http bool) (
 		head = append(head, "proxy", input.Proxy)
 	}
 	if input.TLS != "" {
+		if format == ConfigTransferSetting {
+			return "", ErrConfigSettingValue
+		}
 		token, err := profile("tls", input.TLS)
 		if err != nil {
 			return "", err
