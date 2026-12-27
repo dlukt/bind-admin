@@ -5,7 +5,7 @@ configuration, zones, and operations available to your account. The account menu
 sets the browser language and color scheme and provides sign-out.
 [Project specification](docs/SPEC.md) · [Template](https://github.com/dlukt/templ-datastar-starter)
 
-[Debian 13 installation and operations guide](docs/debian-installation.md)
+[Debian 13 installation and operations guide](docs/debian-installation.md) · [Release acceptance matrix](docs/release-acceptance.md)
 
 ## Quick start
 
@@ -475,7 +475,7 @@ Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and R
 
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory. A separate instance on the container loopback exercises dynamic RRset changes, view selection, competing updates, policy refusal and an unconfirmed reply timeout. Inline-signing integration verifies BIND-generated signatures over edited static and dynamic RRsets.
 
-Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP. The dynamic-zone workflow also checks the signed update preview, CSRF, live DNS verification and the read-only editor state for granted readers.
+Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP. The dynamic-zone workflow also checks the signed update preview, CSRF, live DNS verification and the read-only editor state for granted readers. Use `make test-bind-browser BIND_TEST_VARIANT=isc` for the pinned ISC release.
 
 Run `make test-bind-secondary` to start isolated Primary and Secondary instances
 and configure a secondary in Chromium. The test checks refresh, retransfer,
@@ -493,12 +493,14 @@ downloads as a reader with an individual zone grant. The browser test submits
 DS publication, rollover, key refresh and a manual step to BIND and checks
 the observed status, action results in the journal and the Datastar nonce.
 It also verifies the missing prerequisites for unsigned zones, `in-view`
-aliases and automatic policies. The HTTP test exercises DS withdrawal with a
-simulated RNDC response, checks role and CSRF enforcement and covers a reply
-that leaves the operation unconfirmed. Use `make test-bind-dnssec BIND_TEST_VARIANT=isc`
-for the pinned ISC release. These checks cover operation acceptance and the
-status reported during rollover. Completing the parent-side DS lifecycle and
-the subsequent retirement of old keys depends on the policy timers and parent.
+aliases and automatic policies. The HTTP test checks role and CSRF enforcement
+for DS withdrawal and covers an unconfirmed RNDC reply. Use
+`make test-bind-dnssec BIND_TEST_VARIANT=isc` for the pinned ISC release.
+Both variants of `make test-bind` also exercise a live KSK rollover with
+isolated parent and child authorities. The test removes the old DS at the
+parent, confirms withdrawal through the app adapter, and observes the old DS
+state reach `hidden` and the replacement key remain in the child's DS export.
+[Release acceptance and test scope](docs/release-acceptance.md#beobachteter-ds-rollover)
 
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 

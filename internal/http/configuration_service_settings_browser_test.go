@@ -18,12 +18,6 @@ func TestConfigurationServiceSettingsBrowser(t *testing.T) {
 		t.Skip("run with the isolated BIND and Chromium fixture through make test-bind-browser")
 	}
 	cfg := workflowBINDConfig(t, dir)
-	if os.Getenv("BIND_TEST_VARIANT") == "isc" {
-		cfg.Tools.Named = "/usr/local/sbin/named"
-		cfg.Tools.CheckConf = "/usr/local/bin/named-checkconf"
-		cfg.Tools.CheckZone = "/usr/local/bin/named-checkzone"
-		cfg.Tools.RNDC = "/usr/local/sbin/rndc"
-	}
 	instance := openBindTestInstance(t, cfg)
 	store := openTestAccounts(t)
 	server := httptest.NewUnstartedServer(nil)

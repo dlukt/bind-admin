@@ -141,7 +141,8 @@ func (key DNSSECKeyState) allowsDNSSECOperation(action DNSSECOperation) bool {
 	case DNSSECDSPublished:
 		return delegationKey && published && key.Goal == "omnipresent" && key.DSState == "hidden"
 	case DNSSECDSWithdrawn:
-		return delegationKey && key.Goal == "hidden" && (key.DSState == "omnipresent" || key.DSState == "rumoured")
+		// BIND waits in the unretentive state for confirmation from the parent.
+		return delegationKey && key.Goal == "hidden" && key.DSState == "unretentive"
 	default:
 		return false
 	}
