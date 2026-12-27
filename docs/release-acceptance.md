@@ -2,7 +2,7 @@
 
 Abnahme am 27. Dezember 2026 für T5.5 auf dem integrierten Stand
 `b7785b80b869481a04fa34dbbc52f1c1e6716170` mit der in diesem Bericht
-beschriebenen DNSSEC-Korrektur. Alle BIND-Instanzen und PostgreSQL liefen
+beschriebenen DNSSEC-Korrekturen. Alle BIND-Instanzen und PostgreSQL liefen
 isoliert. Die Prüfung der Debian-Installation lief in einer eigenen QEMU-VM.
 [Umsetzungsplan](../PLAN.md#t55--freigabematrix-und-vollständige-abnahme) ·
 [Abnahmestufen der SPEC](SPEC.md#umsetzung-und-abnahme)
@@ -57,14 +57,15 @@ mit beiden DS-Records und anschließend der Ersatz-DS allein. Die Anwendung
 bestätigt die jeweilige Veröffentlichung und stößt den KSK-Rollover über RNDC
 an. [Parent-/Child-Test](../internal/bind/dnssec_rollover_integration_test.go)
 
-Auf beiden BIND-Versionen meldete der auslaufende Schlüssel das Ziel
-`hidden` mit DS-Zustand `unretentive`, bevor die Rücknahme bestätigt war.
-Die bisherige Schlüsselauswahl ließ in diesem Zustand keine Rücknahme zu.
-Die korrigierte Auswahl gibt den Schlüssel mit diesem DS-Zustand für
-`rndc dnssec -checkds … withdrawn` frei, sobald der Betreiber die
+Auf beiden BIND-Versionen erreichte der neue DS vor der Bestätigung den
+Zustand `rumoured`. Beim auslaufenden Schlüssel meldete BIND das Ziel
+`hidden` und den DS-Zustand `unretentive`, bevor die Rücknahme bestätigt war.
+Die bisherige Schlüsselauswahl lehnte in diesen Zuständen die jeweilige
+Bestätigung ab. Die korrigierte Auswahl erlaubt `rndc dnssec -checkds …
+published` beziehungsweise `withdrawn`, nachdem der Betreiber die
 autoritative Parent-Antwort geprüft hat. Die HTTP-Prüfung deckt auch die
-Ablehnung einer verfrühten Bestätigung und einen unbestätigten RNDC-Ausgang
-ab. [RNDC-Handbuch](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#cmdoption-rndc-dnssec-checkds) ·
+Ablehnung einer verfrühten Rücknahmebestätigung und einen unbestätigten
+RNDC-Ausgang ab. [RNDC-Handbuch](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#cmdoption-rndc-dnssec-checkds) ·
 [HTTP-Test](../internal/http/zone_dnssec_test.go)
 
 Nach der beobachteten Entfernung des alten DS beim Parent quittierte BIND die

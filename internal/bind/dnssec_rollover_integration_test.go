@@ -156,8 +156,8 @@ view "private child" {
 		return records[index]
 	}
 
-	initial := waitRolloverKey(t, child, zone, "initial KSK ready for the parent", func(key DNSSECKeyState) bool {
-		return key.Role == "KSK" && key.allowsDNSSECOperation(DNSSECDSPublished)
+	initial := waitRolloverKey(t, child, zone, "initial DS awaiting publication", func(key DNSSECKeyState) bool {
+		return key.Role == "KSK" && key.Goal == "omnipresent" && key.DSState == "rumoured"
 	})
 	initialDS := export(initial)
 	publishParent(initialDS)
@@ -165,13 +165,16 @@ view "private child" {
 	initial = waitRolloverKey(t, child, zone, "initial DS omnipresent", func(key DNSSECKeyState) bool {
 		return key.ID() == initial.ID() && key.DSState == "omnipresent"
 	})
+	if _, err := child.ControlDNSSEC(t.Context(), id, zone.Type, policy, DNSSECDSPublished, initial.ID()); !errors.Is(err, ErrDNSSECOperationChanged) {
+		t.Fatalf("publication of an already omnipresent DS was not rejected: %v", err)
+	}
 	if _, err := child.ControlDNSSEC(t.Context(), id, zone.Type, policy, DNSSECDSWithdrawn, initial.ID()); !errors.Is(err, ErrDNSSECOperationChanged) {
 		t.Fatalf("withdrawal of the active KSK was not rejected: %v", err)
 	}
 
 	control(DNSSECRollover, initial)
-	replacement := waitRolloverKey(t, child, zone, "replacement KSK ready for the parent", func(key DNSSECKeyState) bool {
-		return key.Role == "KSK" && key.ID() != initial.ID() && key.allowsDNSSECOperation(DNSSECDSPublished)
+	replacement := waitRolloverKey(t, child, zone, "replacement DS awaiting publication", func(key DNSSECKeyState) bool {
+		return key.Role == "KSK" && key.ID() != initial.ID() && key.Goal == "omnipresent" && key.DSState == "rumoured"
 	})
 	replacementDS := export(replacement)
 	publishParent(initialDS, replacementDS)
