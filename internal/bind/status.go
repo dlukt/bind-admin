@@ -14,7 +14,7 @@ import (
 var (
 	ErrStatusOutput      = errors.New("unrecognized BIND status response")
 	ErrZoneStatusTarget  = errors.New("BIND does not provide status for this zone target")
-	errZoneNotLoaded     = errors.New("the running instance has no loaded zone for this target")
+	ErrZoneUnloaded      = errors.New("the running instance has configured this zone but has no loaded data")
 	errZoneAbsent        = errors.New("the running instance has no zone declaration for this target")
 	ErrZoneStatusChanged = errors.New("the running zone differs from the configuration")
 )
@@ -105,9 +105,9 @@ func (b *Instance) ZoneStatus(ctx context.Context, zone Zone) (ZoneStatus, error
 		line, _, _ := strings.Cut(output.stderr, "\n")
 		switch line {
 		case "rndc: 'zonestatus' failed: not found":
-			return ZoneStatus{}, errors.Join(errZoneNotLoaded, errZoneAbsent)
+			return ZoneStatus{}, errZoneAbsent
 		case "rndc: 'zonestatus' failed: zone not loaded":
-			return ZoneStatus{}, errZoneNotLoaded
+			return ZoneStatus{}, ErrZoneUnloaded
 		default:
 			return ZoneStatus{}, err
 		}

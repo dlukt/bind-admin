@@ -43,6 +43,7 @@ func (h *handler) registerApplication(mux *http.ServeMux) {
 		rule: sectionAccess["/zones"], action: journal.ViewPage,
 	}, h.zoneDetail))
 	h.registerZoneWorkflow(mux)
+	h.registerZoneTransfers(mux)
 	h.registerConfigurationSource(mux)
 	h.registerAdministration(mux)
 	h.registerSystemd(mux)

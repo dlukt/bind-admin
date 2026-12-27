@@ -24,6 +24,7 @@ type draftActivationPlan struct {
 
 type draftActivationZone struct {
 	ID        ZoneID
+	Secondary bool
 	Before    *activationZoneImage
 	After     *activationZoneImage
 	BeforeSOA *activationSOASource
@@ -70,9 +71,27 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 		MasterPaths:          maps.Clone(draft.masterPaths),
 	}
 	guards := maps.Clone(before.bases)
+	for path := range draft.transferFiles {
+		delete(guards, path) // BIND owns these files after activation.
+	}
 	for _, change := range draft.preview.Zones {
 		if _, err := rndcZoneArguments(change.ID); err != nil {
 			return nil, err
+		}
+		if change.Declaration.IsSecondary() {
+			zone := draftActivationZone{ID: change.ID, Secondary: true, After: &activationZoneImage{}}
+			if change.Declaration == DraftEditSecondary {
+				zone.Before = &activationZoneImage{}
+			}
+			zone.Initial, err = b.observeDraftZone(ctx, zone)
+			if err == nil {
+				err = verifySecondaryControl(zone.Initial, zone.Before)
+			}
+			if err != nil {
+				return nil, &DraftActivationError{Operation: "read-live-state", Zone: zone.ID, Err: err}
+			}
+			plan.Zones = append(plan.Zones, zone)
+			continue
 		}
 		if _, err := b.dnsViewTarget(change.ID); err != nil {
 			return nil, &DraftActivationError{Operation: "dns-target", Zone: change.ID, Err: err}
@@ -105,7 +124,7 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 				return nil, ErrDraftConflict
 			}
 		}
-		zone.Initial, err = b.observeDraftZone(ctx, zone.ID)
+		zone.Initial, err = b.observeDraftZone(ctx, zone)
 		if err != nil {
 			return nil, &DraftActivationError{Operation: "read-live-state", Zone: zone.ID, Err: err}
 		}

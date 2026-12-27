@@ -211,6 +211,19 @@ empty after rotation. The app extracts recognized, view-specific events and
 safe fields. It needs read permission on the file and search permission on
 its directory. Include the directory in `BIND_READ_ROOTS`.
 
+Administrators can add a secondary zone or edit its configuration through the
+same preview, validation and activation workflow. Enter primary addresses with
+optional ports or reference an existing named `primaries` list. A new local
+transfer file uses a path inside the configured read and write roots. Its
+directory must also be writable by `named`. BIND maintains the local copy. The
+record table and download read that copy in either text or raw format. The
+zone detail shows its SOA serial alongside the live serial.
+
+On BIND 9.20, use the actions on the zone detail to notify eligible recipients,
+refresh a secondary or retransfer it at the same serial. A successful action
+in the journal records BIND's acceptance of the request. The status log and
+live SOA serial show the observed transfer result for that class and view.
+
 ### Optional systemd service control
 
 **Operations** shows the observed load and runtime state of `BIND_UNIT` from
@@ -314,6 +327,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make build` | Generate templ and write `bin/server` |
 | `make test-e2e` | Build and HTTP-smoke the production binary |
 | `make test-bind-browser` | Drive the static-zone workflow in Chromium against BIND on isolated Trixie |
+| `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -341,6 +355,11 @@ Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and R
 The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory.
 
 Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The test verifies SOA and record answers through the appropriate view and checks the zone table and download as a reader with an individual zone grant.
+
+Run `make test-bind-secondary` to start isolated Primary and Secondary instances
+and configure a secondary in Chromium. The test checks refresh, retransfer,
+loaded and copied serials, and transfer results for two views of the same zone.
+Use `make test-bind-secondary BIND_TEST_VARIANT=isc` for the pinned ISC release.
 
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 

@@ -51,15 +51,17 @@ type ZoneDeclarationData struct {
 }
 
 type ZoneRecordsData struct {
-	Query     string
-	Total     int
-	Rows      []RRsetRow
-	Problem   BindProblem
-	CanEdit   bool
-	ExportURL string
-	SourceURL string
-	PrevURL   string
-	NextURL   string
+	Query      string
+	Total      int
+	Rows       []RRsetRow
+	Problem    BindProblem
+	CanEdit    bool
+	ExportURL  string
+	SourceURL  string
+	PrevURL    string
+	NextURL    string
+	Secondary  bool
+	CopySerial *uint32
 }
 
 type RRsetRow struct {

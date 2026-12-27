@@ -100,16 +100,20 @@ type ZoneRow struct {
 }
 
 type ZoneDetailsData struct {
-	Records       *ZoneRecordsData
-	Zone          ZoneRow
-	InView        ZoneRow
-	Status        bind.ZoneStatus
-	StatusProblem string
-	MasterFile    string
-	MasterProblem string
-	Options       []bind.DirectiveSummary
-	Events        bind.ZoneEvents
-	LogProblem    string
+	Records          *ZoneRecordsData
+	Zone             ZoneRow
+	InView           ZoneRow
+	Status           bind.ZoneStatus
+	StatusProblem    string
+	MasterFile       string
+	MasterProblem    string
+	Options          []bind.DirectiveSummary
+	Events           bind.ZoneEvents
+	LogProblem       string
+	SecondaryEditURL string
+	TransferActions  []bind.ZoneTransferAction
+	TransferProblem  string
+	CSRF             string
 }
 
 func sourceLocation(source bind.Source) string {

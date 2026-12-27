@@ -19,10 +19,16 @@ var (
 type DraftDeclaration string
 
 const (
-	DraftCreate DraftDeclaration = "create"
-	DraftImport DraftDeclaration = "import"
-	DraftRemove DraftDeclaration = "remove"
+	DraftCreate          DraftDeclaration = "create"
+	DraftImport          DraftDeclaration = "import"
+	DraftRemove          DraftDeclaration = "remove"
+	DraftCreateSecondary DraftDeclaration = "create-secondary"
+	DraftEditSecondary   DraftDeclaration = "edit-secondary"
 )
+
+func (d DraftDeclaration) IsSecondary() bool {
+	return d == DraftCreateSecondary || d == DraftEditSecondary
+}
 
 // DraftChange adds a declaration, RRset changes, or a masterfile source edit.
 // MasterText contains the initial masterfile for a create. Multiple entries
@@ -35,6 +41,7 @@ type DraftChange struct {
 	MasterText   string              `json:"masterText"`
 	RRsets       []RRsetChange       `json:"rrsets"`
 	MasterSource *MasterSourceChange `json:"masterSource"`
+	Secondary    *SecondaryOptions   `json:"secondary,omitempty"`
 }
 
 // FileRevision identifies a file's base bytes. Exists distinguishes a new
@@ -65,6 +72,7 @@ type Draft struct {
 	configPaths     []string
 	masterPaths     map[string]string
 	retainedMasters map[string]bool
+	transferFiles   map[string]bool
 	serials         []draftSOASerial
 }
 
@@ -139,6 +147,7 @@ type draftBuilder struct {
 	remaining       int64
 	masterPaths     map[string]string
 	retainedMasters map[string]bool
+	transferFiles   map[string]bool
 }
 
 const draftMaxChanges = 64
@@ -158,6 +167,7 @@ func (b *Instance) ProposeDraft(ctx context.Context, changes ...DraftChange) (*D
 		instance: b, inventory: inv, bases: make(map[string]FileRevision),
 		files: make(map[string]*draftFile), remaining: masterReadLimit,
 		masterPaths: make(map[string]string), retainedMasters: make(map[string]bool),
+		transferFiles: make(map[string]bool),
 	}
 	for _, path := range inv.Files {
 		builder.bases[path] = FileRevision{Path: path, Exists: true, Digest: sha256.Sum256([]byte(inv.files[path].text))}
@@ -184,11 +194,21 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		if err != nil {
 			return nil, ErrDraftChange
 		}
+		if !change.Declaration.IsSecondary() && change.Secondary != nil {
+			return nil, ErrDraftChange
+		}
 		if change.MasterSource != nil && (change.Declaration != "" || len(change.RRsets) != 0 ||
 			!validPath(change.MasterSource.Path) || len(change.MasterSource.Revision) != 2*sha256.Size) {
 			return nil, ErrDraftChange
 		}
 		switch change.Declaration {
+		case DraftCreateSecondary, DraftEditSecondary:
+			if change.Secondary == nil || change.MasterFile != "" || change.MasterText != "" ||
+				change.Declaration == DraftCreateSecondary && len(change.Secondary.Primaries) == 0 ||
+				change.Declaration == DraftEditSecondary && (change.ConfigPath != "" ||
+					len(change.Secondary.Primaries) == 0 && change.Secondary.File == nil) {
+				return nil, ErrDraftChange
+			}
 		case DraftCreate, DraftImport:
 			if change.MasterFile == "" || (change.Declaration == DraftImport && change.MasterText != "") {
 				return nil, ErrDraftChange
@@ -223,10 +243,18 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 			}
 			plan.Declaration = change.Declaration
 			plan.ConfigPath, plan.MasterFile, plan.MasterText = change.ConfigPath, change.MasterFile, change.MasterText
+			if change.Secondary != nil {
+				options := *change.Secondary
+				options.Primaries = slices.Clone(options.Primaries)
+				if options.File != nil {
+					options.File = new(*options.File)
+				}
+				plan.Secondary = &options
+			}
 		}
 	}
 	for _, plan := range plans {
-		if plan.Declaration == DraftRemove && len(plan.RRsets) != 0 ||
+		if (plan.Declaration == DraftRemove || plan.Declaration.IsSecondary()) && len(plan.RRsets) != 0 ||
 			plan.MasterSource != nil && (plan.Declaration != "" || len(plan.RRsets) != 0) {
 			return nil, ErrDraftConflict
 		}
@@ -235,6 +263,9 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 }
 
 func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error {
+	if plan.Declaration.IsSecondary() {
+		return d.planSecondary(ctx, plan)
+	}
 	var declaration ZoneDeclarationProposal
 	var err error
 	if plan.Declaration == DraftCreate || plan.Declaration == DraftImport {
@@ -264,15 +295,19 @@ func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error 
 }
 
 func (d *draftBuilder) addConfigEdit(edit ConfigFileEdit) {
-	file := d.files[edit.Path]
-	if file == nil {
-		file = &draftFile{before: string(edit.Before), config: true}
-		d.files[edit.Path] = file
-	}
 	end := len(edit.After) - (len(edit.Before) - edit.End)
-	file.replacements = append(file.replacements, masterReplacement{
+	d.addConfigReplacement(edit.Path, string(edit.Before), masterReplacement{
 		textSpan: textSpan{edit.Start, edit.End}, text: string(edit.After[edit.Start:end]),
 	})
+}
+
+func (d *draftBuilder) addConfigReplacement(path, before string, edit masterReplacement) {
+	file := d.files[path]
+	if file == nil {
+		file = &draftFile{before: before, config: true}
+		d.files[path] = file
+	}
+	file.replacements = append(file.replacements, edit)
 }
 
 func (d *draftBuilder) rememberRemovedMaster(name string, proposal ZoneDeclarationProposal) error {
@@ -456,6 +491,7 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 	draft := &Draft{
 		unit: d.instance.cfg.Unit, baseConfigPaths: configPaths(inv.MainConfig, inv.WorkingDirectory, inv.Includes),
 		configPaths: d.candidateConfigPaths(), masterPaths: d.masterPaths, retainedMasters: d.retainedMasters,
+		transferFiles: d.transferFiles,
 	}
 	for _, plan := range plans {
 		draft.changes = append(draft.changes, plan.DraftChange)

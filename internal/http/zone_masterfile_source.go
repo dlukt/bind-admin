@@ -11,6 +11,7 @@ import (
 	"github.com/dlukt/bind-admin/internal/journal"
 	"github.com/dlukt/bind-admin/internal/views/layouts"
 	"github.com/dlukt/bind-admin/internal/views/pages"
+	"github.com/dlukt/namedzone"
 )
 
 func zoneSourcePath(id bind.ZoneID, file string, line int) string {
@@ -38,9 +39,12 @@ func (h *handler) zoneSourceEditor(w http.ResponseWriter, r *http.Request) {
 	line, _ := strconv.Atoi(query.Get("line"))
 	data := pages.ZoneSourceData{Zone: h.zoneRow(r, zone), URL: zoneSourcePath(zone.ID, "", 0), Line: line}
 	var err error
-	if !zone.IsStaticPrimary() {
+	switch {
+	case zone.Type == namedzone.ZoneSecondary:
+		err = bind.ErrSecondaryReadOnly
+	case !zone.IsStaticPrimary():
 		err = bind.ErrNotStaticPrimary
-	} else {
+	default:
 		var master *bind.MasterFile
 		master, err = h.bind.ReadMasterFile(r.Context(), inventory.WorkingDirectory, zone.ID, zone.MasterFile.Path)
 		if err == nil {

@@ -80,7 +80,7 @@ func (b *Instance) readDraftSerials(ctx context.Context, zones []Zone) (map[Zone
 		switch {
 		case err == nil:
 			loaded[zone.ID] = new(status.Serial)
-		case errors.Is(err, errZoneNotLoaded):
+		case errors.Is(err, errZoneAbsent), errors.Is(err, ErrZoneUnloaded):
 			loaded[zone.ID] = nil
 		}
 	}

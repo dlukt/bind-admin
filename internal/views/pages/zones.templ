@@ -15,6 +15,7 @@ templ Zones(page layouts.ApplicationPage, data ZonesData) {
 			if data.CanEdit {
 				<div class="bind-actions">
 					<a class="bind-link" href={ layouts.ZoneImportPath }>{ page.Locale.Text("BindZoneImport") }</a>
+					<a class="bind-link" href={ layouts.SecondaryCreatePath }>{ page.Locale.Text("BindSecondaryCreate") }</a>
 					@button.Button(button.Props{Href: layouts.ZoneCreatePath}) {
 						{ page.Locale.Text("BindZoneCreate") }
 					}
@@ -120,6 +121,11 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 				<a class="bind-link" href={ templ.SafeURL(data.InView.URL) }><code>{ data.InView.ID.View }</code></a>
 			</p>
 		}
+		if data.SecondaryEditURL != "" {
+			<div class="bind-actions">
+				<a class="bind-link" href={ templ.SafeURL(data.SecondaryEditURL) }>{ locale.Text("BindSecondaryEdit") }</a>
+			</div>
+		}
 		if data.Records != nil {
 			@zoneRecords(locale, data.Zone, *data.Records)
 		}
@@ -154,6 +160,7 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 				</dl>
 			}
 		</section>
+		@zoneTransferPanel(locale, data)
 		@zoneEvents(locale, data)
 		if data.Zone.Source.File != "" || data.MasterFile != "" || data.MasterProblem != "" {
 			<section class="bind-panel" aria-labelledby="bind-zone-source-title">

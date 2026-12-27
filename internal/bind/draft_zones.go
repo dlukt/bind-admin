@@ -29,6 +29,10 @@ func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan,
 			DraftZone: DraftZone{ID: plan.Zone, Declaration: plan.Declaration},
 			master:    plan.master,
 		}
+		if plan.Declaration.IsSecondary() {
+			affected[plan.Zone] = zone
+			continue
+		}
 		if plan.existing != nil {
 			zone.target = *plan.existing
 			zone.SerialRelevant = true

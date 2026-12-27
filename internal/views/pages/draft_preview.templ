@@ -243,7 +243,13 @@ templ draftObservations(locale localize.Locale, label string, observations []bin
 							<td>{ locale.Text("BindDraftControl." + seen.ControlState) }</td>
 							<td>{ draftSerial(seen.LoadedSerial) }</td>
 							<td>{ draftSerial(seen.DNSSerial) }</td>
-							<td>{ boolLabel(locale, seen.DNSVerified) }</td>
+							<td>
+								if seen.Secondary {
+									—
+								} else {
+									{ boolLabel(locale, seen.DNSVerified) }
+								}
+							</td>
 						</tr>
 					}
 				</tbody>

@@ -29,6 +29,9 @@ const (
 	PreviewDraft               Action = "zones.draft.preview"
 	ActivateDraft              Action = "zones.draft.activate"
 	ExportZone                 Action = "zones.export"
+	NotifyZone                 Action = "zones.notify"
+	RefreshZone                Action = "zones.refresh"
+	RetransferZone             Action = "zones.retransfer"
 	CheckTransport             Action = "http.transport"
 	StartService               Action = "service.start"
 	StopService                Action = "service.stop"
@@ -39,6 +42,7 @@ func Actions() []Action {
 	return []Action{
 		SignIn, SignOut, CreateAccount, InviteAccount, RenewInvitation, AcceptInvitation,
 		UpdateRole, RevokeSessions, UpdatePreference, ViewPage, PreviewDraft, ActivateDraft, ExportZone, CheckTransport,
+		NotifyZone, RefreshZone, RetransferZone,
 		PreviewConfigurationDraft, ActivateConfigurationDraft, StartService, StopService, RestartService,
 	}
 }

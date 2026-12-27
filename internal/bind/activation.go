@@ -43,6 +43,7 @@ type DraftZoneObservation struct {
 	LoadedSerial *uint32
 	DNSSerial    *uint32
 	DNSVerified  bool
+	Secondary    bool
 }
 
 // DraftActivationError identifies a failed operation without including raw
@@ -59,16 +60,20 @@ func (e *DraftActivationError) Error() string {
 }
 func (e *DraftActivationError) Unwrap() error { return e.Err }
 
-func (b *Instance) observeDraftZone(ctx context.Context, id ZoneID) (DraftZoneObservation, error) {
-	observation := DraftZoneObservation{Zone: id, ControlState: "unknown"}
-	status, err := b.ZoneStatus(ctx, Zone{ID: id, Zone: namedzone.Zone{Type: namedzone.ZonePrimary}})
+func (b *Instance) observeDraftZone(ctx context.Context, target draftActivationZone) (DraftZoneObservation, error) {
+	observation := DraftZoneObservation{Zone: target.ID, ControlState: "unknown", Secondary: target.Secondary}
+	kind := namedzone.ZonePrimary
+	if target.Secondary {
+		kind = namedzone.ZoneSecondary
+	}
+	status, err := b.ZoneStatus(ctx, Zone{ID: target.ID, Zone: namedzone.Zone{Type: kind}})
 	switch {
 	case err == nil:
 		observation.ControlState = "loaded"
 		observation.LoadedSerial = new(status.Serial)
 	case errors.Is(err, errZoneAbsent):
 		observation.ControlState = "absent"
-	case errors.Is(err, errZoneNotLoaded):
+	case errors.Is(err, ErrZoneUnloaded):
 		observation.ControlState = "unloaded"
 	default:
 		return observation, err
@@ -148,21 +153,37 @@ func (b *Instance) checkDraftActivation(ctx context.Context, zones []draftActiva
 	observations := make([]DraftZoneObservation, 0, len(zones))
 	var failure error
 	for _, zone := range zones {
-		observation, err := b.observeDraftZone(ctx, zone.ID)
-		if err == nil {
+		observation, err := b.observeDraftZone(ctx, zone)
+		switch {
+		case err != nil:
+		case zone.Secondary:
+			err = verifySecondaryControl(observation, zone.After)
+		default:
 			err = verifyDraftControl(observation, zone.After)
 		}
 		if err != nil && failure == nil {
 			failure = &DraftActivationError{Operation: "zonestatus", Zone: zone.ID, Err: err}
 		}
-		observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
-		observation.DNSVerified = err == nil
-		if err != nil && failure == nil {
-			failure = &DraftActivationError{Operation: "dns", Zone: zone.ID, Err: err}
+		if !zone.Secondary {
+			observation.DNSSerial, err = b.verifyDraftDNS(ctx, zone.ID, zone.After)
+			observation.DNSVerified = err == nil
+			if err != nil && failure == nil {
+				failure = &DraftActivationError{Operation: "dns", Zone: zone.ID, Err: err}
+			}
 		}
 		observations = append(observations, observation)
 	}
 	return observations, failure
+}
+
+// Configuration activation can finish before the first transfer. An unloaded
+// secondary is already registered with the exact class and view.
+func verifySecondaryControl(observation DraftZoneObservation, expected *activationZoneImage) error {
+	if expected == nil && observation.ControlState == "absent" ||
+		expected != nil && (observation.ControlState == "loaded" || observation.ControlState == "unloaded") {
+		return nil
+	}
+	return ErrDraftLiveState
 }
 
 func verifyDraftControl(observation DraftZoneObservation, expected *activationZoneImage) error {

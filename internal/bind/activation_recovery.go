@@ -175,7 +175,7 @@ func (b *Instance) restoreActivation(ctx context.Context, pending *os.Root, reco
 	live := make(map[ZoneID]DraftZoneObservation)
 	var observations []DraftZoneObservation
 	for _, zone := range plan.Zones {
-		observation, err := b.observeDraftZone(ctx, zone.ID)
+		observation, err := b.observeDraftZone(ctx, zone)
 		observations = append(observations, observation)
 		if err != nil {
 			if len(result.Attempted) == 0 {

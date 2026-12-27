@@ -112,6 +112,15 @@ templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
 				</div>
 			}
 		</div>
+		if data.Secondary {
+			<p class="bind-note">{ locale.Text("BindSecondaryPrimaryNotice") }</p>
+			if data.CopySerial != nil {
+				<p class="bind-note">
+					{ locale.Text("BindSecondaryCopySerial") } <code>{ draftSerial(data.CopySerial) }</code>
+					· { locale.Text("BindSecondaryCopyAge") }
+				</p>
+			}
+		}
 		if data.Problem.Message != "" {
 			@bindIssue(locale, data.Problem)
 		} else {
