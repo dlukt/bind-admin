@@ -129,11 +129,14 @@ type ZoneDetailsData struct {
 }
 
 type ZoneDNSSECData struct {
-	PolicyStatus   bind.DNSSECPolicyStatus
-	PolicyProblem  string
-	Signing        []bind.DNSSECSigningRecord
-	SigningProblem string
-	ExportURL      string
+	PolicyStatus      bind.DNSSECPolicyStatus
+	PolicyProblem     string
+	ShowSigning       bool
+	Signing           []bind.DNSSECSigningRecord
+	SigningProblem    string
+	ExportURL         string
+	Operations        []bind.DNSSECOperationOption
+	OperationsProblem string
 }
 
 func sourceLocation(source bind.Source) string {

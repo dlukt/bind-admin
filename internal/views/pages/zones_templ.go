@@ -1205,7 +1205,7 @@ func ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) templ.Compo
 			return templ_7745c5c3_Err
 		}
 		if data.DNSSEC != nil {
-			templ_7745c5c3_Err = zoneDNSSEC(locale, *data.DNSSEC).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = zoneDNSSEC(locale, data.Zone, *data.DNSSEC, data.CSRF).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

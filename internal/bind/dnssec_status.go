@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dlukt/namedzone"
@@ -27,6 +28,9 @@ type DNSSECKeyState struct {
 	KeySigning  *bool
 	ZoneSigning *bool
 	DSState     string
+	Goal        string
+	Rollover    string
+	RolloverAt  string // BIND's local time as reported by RNDC.
 }
 
 type DNSSECPolicyStatus struct {
@@ -92,7 +96,14 @@ func readDNSSECPolicyStatus(output string) (DNSSECPolicyStatus, error) {
 	status := DNSSECPolicyStatus{Policy: policy}
 	var key *DNSSECKeyState
 	for line := range strings.SplitSeq(lines, "\n") {
-		name, value, found := strings.Cut(strings.TrimSpace(line), ":")
+		line = strings.TrimSpace(line)
+		if key != nil {
+			if state, at, ok := dnssecRolloverStatus(line); ok {
+				key.Rollover, key.RolloverAt = state, at
+				continue
+			}
+		}
+		name, value, found := strings.Cut(line, ":")
 		if !found {
 			continue
 		}
@@ -121,6 +132,11 @@ func readDNSSECPolicyStatus(output string) (DNSSECPolicyStatus, error) {
 			key.KeySigning = statusBool(word)
 		case "zone signing":
 			key.ZoneSigning = statusBool(word)
+		case "- goal":
+			switch word {
+			case "hidden", "omnipresent":
+				key.Goal = word
+			}
 		case "- ds":
 			switch word {
 			case "hidden", "rumoured", "omnipresent", "unretentive":
@@ -134,6 +150,27 @@ func readDNSSECPolicyStatus(output string) (DNSSECPolicyStatus, error) {
 		}
 	}
 	return status, nil
+}
+
+func dnssecRolloverStatus(line string) (string, string, bool) {
+	if line == "No rollover scheduled" {
+		return "none", "", true
+	}
+	if line == "Key has been removed from the zone" {
+		return "removed", "", true
+	}
+	for _, entry := range []struct{ prefix, state string }{
+		{"Next rollover scheduled on ", "scheduled"},
+		{"Rollover is due since ", "due"},
+		{"Key will retire on ", "retiring"},
+		{"Key is retired, will be removed on ", "retiring"},
+	} {
+		if value, found := strings.CutPrefix(line, entry.prefix); found {
+			_, err := time.Parse(time.ANSIC, value)
+			return entry.state, value, err == nil
+		}
+	}
+	return "", "", false
 }
 
 var dnssecKeySigningRecord = regexp.MustCompile(`^(Done signing with|Signing with|Done removing signatures for|Removing signatures for) key ([0-9]{1,5}/[A-Z0-9-]{1,40})$`)

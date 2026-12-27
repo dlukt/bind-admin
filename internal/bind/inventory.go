@@ -80,9 +80,10 @@ type Zone struct {
 	InlineSigning    bool // BIND configuration. ZoneStatus reports the live signing state.
 	EffectiveOptions OptionSet
 
-	close      configPosition
-	declared   OptionSet
-	sharedType namedzone.ZoneType
+	close              configPosition
+	declared           OptionSet
+	sharedType         namedzone.ZoneType
+	dnssecManualPolicy string
 }
 
 // View holds its typed declaration and configured options. The Zones and
@@ -158,7 +159,7 @@ func (scan *configScan) inventory(ctx context.Context) (*Inventory, error) {
 
 func (i *Inventory) collect(ctx context.Context, statements []configStatement) error {
 	var views, topZones []configStatement
-	policies := inlineSigningPolicies(statements)
+	policies := dnssecPolicies(statements)
 	for _, stmt := range statements {
 		switch stmt.keyword {
 		case "options":
@@ -208,7 +209,7 @@ func (i *Inventory) collect(ctx context.Context, statements []configStatement) e
 	return nil
 }
 
-func (i *Inventory) collectZones(ctx context.Context, view View, statements []configStatement, policies map[string]bool) error {
+func (i *Inventory) collectZones(ctx context.Context, view View, statements []configStatement, policies map[string]dnssecPolicySettings) error {
 	for _, stmt := range statements {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -227,7 +228,7 @@ func (i *Inventory) collectZones(ctx context.Context, view View, statements []co
 			}
 		}
 
-		zone.InlineSigning = zone.configuredInlineSigning(policies)
+		zone.configureSigning(policies)
 		if zone.InView != nil {
 			if err := i.setSharedOptions(&zone); err != nil {
 				return err

@@ -16,38 +16,54 @@ var (
 	ErrInlineSigningRecord = errors.New("this record is managed by BIND inline signing")
 )
 
-func inlineSigningPolicies(statements []configStatement) map[string]bool {
-	policies := map[string]bool{"default": true, "insecure": true}
+type dnssecPolicySettings struct {
+	inlineSigning bool
+	manualMode    bool
+}
+
+func dnssecPolicies(statements []configStatement) map[string]dnssecPolicySettings {
+	policies := map[string]dnssecPolicySettings{
+		"default":  {inlineSigning: true},
+		"insecure": {inlineSigning: true},
+	}
 	for _, stmt := range statements {
 		if stmt.keyword != dnssecPolicyDirective {
 			continue
 		}
 		name, _, err := blockIdentity(stmt)
 		if err == nil && name != "none" {
-			policies[name] = inlineSigningOption(collectOptions(stmt.body), true)
+			options := collectOptions(stmt.body)
+			policies[name] = dnssecPolicySettings{
+				inlineSigning: dnssecBooleanOption(options, "inline-signing", true),
+				manualMode:    dnssecBooleanOption(options, "manual-mode", false),
+			}
 		}
 	}
 	return policies
 }
 
-func (zone Zone) configuredInlineSigning(policies map[string]bool) bool {
-	if zone.Type != namedzone.ZonePrimary && zone.Type != namedzone.ZoneSecondary {
-		return false
+func (zone *Zone) configureSigning(policies map[string]dnssecPolicySettings) {
+	if !zone.SupportsDNSSECStatus() {
+		return
 	}
 	options, err := zone.EffectiveOptions.single(dnssecPolicyDirective)
 	if err != nil || options == nil {
-		return false
+		return
 	}
 	name, err := options.statement.word()
 	if err != nil {
-		return false
+		return
 	}
-	defaultValue, found := policies[name]
-	return found && inlineSigningOption(zone.declared, defaultValue)
+	if policy, found := policies[name]; found {
+		zone.InlineSigning = dnssecBooleanOption(zone.declared, "inline-signing", policy.inlineSigning)
+		if policy.manualMode {
+			zone.dnssecManualPolicy = name
+		}
+	}
 }
 
-func inlineSigningOption(options OptionSet, defaultValue bool) bool {
-	option, err := options.single("inline-signing")
+func dnssecBooleanOption(options OptionSet, directive string, defaultValue bool) bool {
+	option, err := options.single(directive)
 	if err != nil {
 		return false
 	}

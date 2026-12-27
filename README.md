@@ -373,7 +373,7 @@ go tool goi18n merge -format json -outdir "$translation_dir" internal/localize/a
 | `make test-bind-browser` | Drive static-zone editing, configuration settings and operations in Chromium against BIND on isolated Trixie |
 | `make test-bind-secondary` | Verify Secondary configuration and transfers across views with BIND and Chromium on isolated Trixie |
 | `make test-bind-classic` | Verify classic zone forms, actions, and shared views with BIND and Chromium on isolated Trixie |
-| `make test-bind-dnssec` | Verify DNSSEC settings, signing status, and DS downloads with BIND and Chromium on isolated Trixie |
+| `make test-bind-dnssec` | Verify DNSSEC settings, signing status, DS downloads and key operations with BIND and Chromium on isolated Trixie |
 | `make test-systemd` | Test service control in an isolated Trixie Docker container with cgroup v2 |
 | `make generate` | Regenerate committed templ output |
 | `make generate-sql` | Regenerate committed sqlc output for both database backends |
@@ -489,8 +489,16 @@ pinned ISC release.
 
 Run `make test-bind-dnssec` to validate and apply DNSSEC policies and trust
 anchors in Chromium, observe signing in the configured view, and check DS
-downloads as a reader with an individual zone grant. Use
-`make test-bind-dnssec BIND_TEST_VARIANT=isc` for the pinned ISC release.
+downloads as a reader with an individual zone grant. The browser test submits
+DS publication, rollover, key refresh and a manual step to BIND and checks
+the observed status, action results in the journal and the Datastar nonce.
+It also verifies the missing prerequisites for unsigned zones, `in-view`
+aliases and automatic policies. The HTTP test exercises DS withdrawal with a
+simulated RNDC response, checks role and CSRF enforcement and covers a reply
+that leaves the operation unconfirmed. Use `make test-bind-dnssec BIND_TEST_VARIANT=isc`
+for the pinned ISC release. These checks cover operation acceptance and the
+status reported during rollover. Completing the parent-side DS lifecycle and
+the subsequent retirement of old keys depends on the policy timers and parent.
 
 An administrator can import a masterfile already under a configured read root. Zone downloads contain the parsed records, including records from includes, in masterfile format. Changes to static zones require write access to the affected paths and a DNS verification target for every affected view and class. If you use a reverse proxy, allow a three-minute response window for `POST /zones/activate` and `POST /configuration/activate` so BIND can finish activation or recovery.
 
@@ -502,6 +510,18 @@ page shows BIND’s key and signing state and downloads SHA-256 DS records from
 published delegation keys. The export uses the zone’s configured DNS endpoint
 and checks its authoritative answer against RNDC. Configure `BIND_DNS_TARGETS`
 for named views. BIND retains control of the private keys.
+
+Administrators can use **Key operations** on a directly configured zone with
+an active policy. BIND Admin checks the installed BIND 9.20 tools for `rndc
+dnssec -rollover`, `rndc dnssec -checkds`, `rndc dnssec -step` and `rndc
+loadkeys`. It rechecks the class, view, active policy and eligible key before
+submitting a command. Report DS publication or withdrawal only after checking
+the parent zone for the selected key. The manual step requires `manual-mode`
+in the configured policy matching the live policy name. Read BIND’s log to
+identify which changes it is ready to perform. After BIND accepts the request,
+the zone detail shows fresh RNDC observations and policy timers govern when
+the key states change.
+[BIND `rndc dnssec`](https://bind9.readthedocs.io/en/v9.20.32/manpages.html#cmdoption-rndc-arg-dnssec)
 
 To refresh the cached Debian packages, run `docker build --no-cache -t bind-admin-bind-test:trixie tests/bind` before `make test-bind`.
 

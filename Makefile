@@ -102,7 +102,7 @@ test-bind-classic: generate
 			--env BIND_CLASSIC_TEST=1 "bind-admin-bind-classic-test:$(BIND_TEST_VARIANT)" \
 			/opt/bind-test/browser.test -test.run '^TestClassicZonesBrowser$$' -test.v
 
-# Drive DNSSEC configuration, observations and export in Chromium.
+# Drive DNSSEC configuration, observations, export and key operations in Chromium.
 test-bind-dnssec: generate
 	@case "$(BIND_TEST_VARIANT)" in \
 		trixie|isc) ;; \
