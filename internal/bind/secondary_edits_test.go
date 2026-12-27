@@ -97,3 +97,57 @@ func TestSecondaryEditKeepsAdvancedPrimaryList(t *testing.T) {
 		t.Fatalf("endpoint form could replace an advanced list: %v", err)
 	}
 }
+
+func TestSecondaryEditAcceptsAndPreservesPrimaryListTrivia(t *testing.T) {
+	cfg := writableConfig(t)
+	const config = `zone "example.test." {
+	type secondary;
+	primaries {
+		192.0.2.53 /* private address note */ ;
+		2001:db8::1 port 5353 /* private port note */ ;
+		// keep this line
+	};
+};
+`
+	writeFile(t, cfg.MainConfig, config)
+	b := openInstance(t, cfg)
+	id := ZoneID{View: DefaultView, Class: "IN", Name: "example.test."}
+	inv, err := b.Inventory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, editable := requireZone(t, inv, id).SecondaryPrimaryInputs()
+	if !editable || !slices.Equal(values, []string{"192.0.2.53", "[2001:db8::1]:5353"}) {
+		t.Fatalf("simple list was not editable: %v, %v", values, editable)
+	}
+	change := DraftChange{
+		Zone: id, Declaration: DraftEditSecondary, Secondary: &SecondaryOptions{
+			Primaries: []string{"192.0.2.53", "[2001:db8::2]:5354", "other-primaries"},
+		},
+	}
+	draft, err := b.ProposeDraft(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := draft.CandidateFiles()[0].After
+	for _, text := range []string{
+		"192.0.2.53 /* private address note */ ;", "2001:db8::2 port 5354", "/* private port note */", "// keep this line", `"other-primaries";`,
+	} {
+		if !strings.Contains(updated, text) {
+			t.Errorf("missing BIND configuration %q in %s", text, updated)
+		}
+	}
+	visible := draft.Preview().Files[0].Text
+	if strings.Contains(visible, "private address note") || strings.Contains(visible, "private port note") {
+		t.Fatal("preview exposed private comments")
+	}
+	change.Secondary.Primaries = []string{"192.0.2.53"}
+	draft, err = b.ProposeDraft(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated = draft.CandidateFiles()[0].After
+	if strings.Contains(updated, "2001:db8::1") || !strings.Contains(updated, "/* private port note */") {
+		t.Fatalf("removing a primary discarded adjacent comments or left operands: %s", updated)
+	}
+}

@@ -102,17 +102,17 @@ func (zone Zone) SecondaryPrimaryInputs() ([]string, bool) {
 	values := make([]string, 0, len(stmt.body))
 	for _, child := range stmt.body {
 		token, rest, err := nextConfigToken(child.head)
-		if err != nil || !token.isWord() || child.hasBlock() || child.start.include != stmt.start.include ||
-			len(child.argumentFiles) != 0 {
+		if err != nil || !token.isWord() || child.hasBlock() || !child.hasFileRange() ||
+			child.start.include != stmt.start.include || len(child.argumentFiles) != 0 {
 			return nil, false
 		}
 		value := token.value()
-		if rest != "" {
+		if skipTrivia(rest) != "" {
 			port, args, err := nextConfigToken(rest)
 			number, tail, numberErr := nextConfigToken(args)
 			ip, ipErr := netip.ParseAddr(value)
 			n, parseErr := strconv.ParseUint(number.value(), 10, 16)
-			if err != nil || !strings.EqualFold(port.raw, "port") || numberErr != nil || tail != "" ||
+			if err != nil || !strings.EqualFold(port.raw, "port") || numberErr != nil || skipTrivia(tail) != "" ||
 				ipErr != nil || parseErr != nil || n == 0 {
 				return nil, false
 			}
@@ -170,9 +170,7 @@ func (d *draftBuilder) editSecondary(ctx context.Context, plan *draftZonePlan, z
 		}
 		if !slices.Equal(before, primaries) {
 			stmt := zone.EffectiveOptions["primaries"][0].statement
-			// Replace only the endpoint block, preserving its keyword and
-			// the bytes before its opening brace and after its closing brace.
-			if err := d.replaceSecondaryClause(stmt.open, stmt.close.offset+1, secondaryPrimariesText(primaries)); err != nil {
+			if err := d.replaceSecondaryPrimaries(stmt, before, primaries); err != nil {
 				return err
 			}
 			plan.hasChange = true
@@ -223,6 +221,55 @@ func (d *draftBuilder) editSecondary(ctx context.Context, plan *draftZonePlan, z
 		}
 	}
 	plan.hasChange = true
+	return nil
+}
+
+func (d *draftBuilder) replaceSecondaryPrimaries(stmt configStatement, before, after []secondaryPrimary) error {
+	file, _, err := d.instance.zoneEditSource(d.inventory, stmt.start.file.path)
+	if err != nil {
+		return err
+	}
+	replace := func(start, end int, text string) {
+		d.addConfigReplacement(file.path, file.text, masterReplacement{textSpan: textSpan{start, end}, text: text})
+	}
+	for i, child := range stmt.body {
+		if i < len(after) && before[i] == after[i] {
+			continue
+		}
+		replacement := ""
+		if i < len(after) {
+			replacement = after[i].config()
+		} else {
+			replace(child.end.offset-1, child.end.offset, "")
+		}
+		// The first token carries the replacement endpoint. Remove old
+		// operands independently so comments and whitespace survive each edit.
+		offset := child.start.offset
+		for text := child.head; skipTrivia(text) != ""; {
+			token, rest, err := nextConfigToken(text)
+			if err != nil || !token.isWord() {
+				return ErrSecondaryPrimaries
+			}
+			start := offset + token.offset
+			replace(start, start+len(token.raw), replacement)
+			replacement = ""
+			offset += len(text) - len(rest)
+			text = rest
+		}
+	}
+	if len(after) > len(before) {
+		source := []byte(file.text)
+		offset, indent := blockInsertion(source, stmt.close.offset)
+		newline := configNewline(source)
+		var added strings.Builder
+		if offset > 0 && source[offset-1] != '\n' {
+			added.WriteString(newline)
+		}
+		for _, primary := range after[len(before):] {
+			added.WriteString(indent + primary.config() + ";" + newline)
+		}
+		replace(offset, offset, added.String())
+	}
 	return nil
 }
 

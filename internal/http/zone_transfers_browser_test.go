@@ -121,11 +121,22 @@ view "outside" {
 	chrome.wait(`document.querySelector('#bind-zone-live-title')?.parentElement.textContent.includes('yet to load a copy')
 		&& !!document.querySelector('form[action="/zones/transfer/refresh"]')`)
 
+	conf, err := os.ReadFile(secondary.MainConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withComment := strings.Replace(string(conf), "port 15470;", "port 15470 /* keep the primary comment */ ;", 1)
+	if withComment == string(conf) {
+		t.Fatal("the fixture primary list was not installed")
+	}
+	if err := os.WriteFile(secondary.MainConfig, []byte(withComment), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	chrome.click("a[href*='" + layouts.SecondaryEditPath + "']")
 	chrome.wait(`document.readyState === 'complete' && document.querySelector('#secondary-primaries')?.value === '127.0.0.1:15470'`)
 	chrome.fill(map[string]string{"#secondary-primaries": "127.0.0.1:15471"})
 	chrome.submit("preview")
-	chrome.wait(`!!document.querySelector('#draft-confirm-title') && document.querySelector('#bind-draft-preview').textContent.includes('127.0.0.1 port 15471;')`)
+	chrome.wait(`!!document.querySelector('#draft-confirm-title') && document.querySelector('#bind-draft-preview').textContent.includes('127.0.0.1 port 15471')`)
 	chrome.submit("activate")
 	chrome.activeResult()
 	chrome.click("#bind-draft-preview a[href*='/zones/detail']")
@@ -165,8 +176,9 @@ view "outside" {
 	chrome.wait(`document.querySelector('.bind-rrset-table')?.textContent.includes('198.51.100.90')
 		&& /Loaded SOA serial\s*90/.test(document.querySelector('#bind-zone-live-title')?.parentElement.textContent)
 		&& /Transferred SOA serial\s+90/.test(document.querySelector('#bind-zone-events-title')?.parentElement.textContent)`)
-	conf, err := os.ReadFile(secondary.MainConfig)
+	conf, err = os.ReadFile(secondary.MainConfig)
 	if err != nil || !strings.Contains(string(conf), "// Preserve this view comment.\n") ||
+		!strings.Contains(string(conf), "/* keep the primary comment */") ||
 		!strings.Contains(string(conf), "primaries { 127.0.0.1 port 15471; };") {
 		t.Fatalf("secondary changes disturbed neighboring configuration: %v", err)
 	}

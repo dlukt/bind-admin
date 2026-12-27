@@ -283,15 +283,19 @@ func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error 
 }
 
 func (d *draftBuilder) addConfigEdit(edit ConfigFileEdit) {
-	file := d.files[edit.Path]
-	if file == nil {
-		file = &draftFile{before: string(edit.Before), config: true}
-		d.files[edit.Path] = file
-	}
 	end := len(edit.After) - (len(edit.Before) - edit.End)
-	file.replacements = append(file.replacements, masterReplacement{
+	d.addConfigReplacement(edit.Path, string(edit.Before), masterReplacement{
 		textSpan: textSpan{edit.Start, edit.End}, text: string(edit.After[edit.Start:end]),
 	})
+}
+
+func (d *draftBuilder) addConfigReplacement(path, before string, edit masterReplacement) {
+	file := d.files[path]
+	if file == nil {
+		file = &draftFile{before: before, config: true}
+		d.files[path] = file
+	}
+	file.replacements = append(file.replacements, edit)
 }
 
 func (d *draftBuilder) rememberRemovedMaster(name string, proposal ZoneDeclarationProposal) error {
