@@ -169,7 +169,7 @@ func (b *Instance) verifyDraftBases(ctx context.Context, draft *Draft) error {
 	if !slices.Equal(draft.baseConfigPaths, configPaths(scan.main, scan.directory, scan.includes)) {
 		return ErrDraftConflict
 	}
-	return nil
+	return b.verifyConfigServiceFiles(ctx, draft)
 }
 
 func draftBaseError(err error) error {

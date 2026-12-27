@@ -107,12 +107,12 @@ func (b *Instance) ProposeConfigDraft(ctx context.Context, source *ConfigSource,
 	if err != nil {
 		return nil, err
 	}
-	return b.proposeConfigDraft(ctx, source, restored, markers)
+	return b.proposeConfigDraft(ctx, source, restored, markers, nil)
 }
 
 // Both the text editor and exact edits to a parsed setting use the same
 // candidate graph, protection checks, diff and activation plan.
-func (b *Instance) proposeConfigDraft(ctx context.Context, source *ConfigSource, restored string, markers []configSourceMask) (*Draft, error) {
+func (b *Instance) proposeConfigDraft(ctx context.Context, source *ConfigSource, restored string, markers []configSourceMask, attached *configIncludeReference) (*Draft, error) {
 	scan := source.scan
 	file := scan.files[source.Path]
 	if err := b.checkConfigSource(file); err != nil {
@@ -162,6 +162,9 @@ func (b *Instance) proposeConfigDraft(ctx context.Context, source *ConfigSource,
 		}
 	}
 
+	if err := b.guardConfigServiceFiles(ctx, draft, inputs, scan, candidate, attached); err != nil {
+		return nil, err
+	}
 	draft.preview.Reconfigure = true
 	draft.preview.Files = []DraftDiff{configSourceDiff(file.path, source.projection.redacted(), after.redacted())}
 	draft.preview.Views, err = configDraftViews(ctx, scan, candidate)
