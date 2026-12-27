@@ -75,6 +75,9 @@ var errSecondaryCopyMissing = errors.New("secondary transfer copy is missing")
 func (h *handler) zoneRecordsData(r *http.Request, inventory *bind.Inventory, zone bind.Zone, query string, page int) pages.ZoneRecordsData {
 	secondary := zone.Type == namedzone.ZoneSecondary
 	data := pages.ZoneRecordsData{Query: query, CanEdit: !secondary && h.canEditZones(r), Secondary: secondary}
+	if data.CanEdit && zone.IsStaticPrimary() {
+		data.SourceURL = zoneSourcePath(zone.ID, "", 0)
+	}
 	master, err := h.readableZoneMaster(r, inventory, zone)
 	if err != nil {
 		data.Problem = h.draftProblem(r, err, "BindMasterUnavailable")
@@ -123,6 +126,9 @@ func (h *handler) rrsetEditor(w http.ResponseWriter, r *http.Request) {
 	master, err := h.zoneMaster(r, inventory, zone)
 	status := http.StatusOK
 	data := pages.RRsetEditorData{Zone: h.zoneRow(r, zone)}
+	if zone.IsStaticPrimary() {
+		data.SourceURL = zoneSourcePath(zone.ID, "", 0)
+	}
 	if err != nil {
 		data.Problem = h.draftProblem(r, err, "BindMasterUnavailable")
 		status = http.StatusUnprocessableEntity
@@ -180,8 +186,8 @@ func rrsetChanges(id bind.ZoneID, fields url.Values) ([]bind.RRsetChange, error)
 		}
 		field := func(name string) string { return fields.Get("rrset-" + n + "-" + name) }
 		original, owner, recordType := field("original"), strings.TrimSpace(field("owner")), strings.TrimSpace(field("type"))
-		raw := strings.TrimSpace(field("rdata"))
-		if original == "" && owner == "" && recordType == "" && raw == "" {
+		raw, editorType := strings.TrimSpace(field("rdata")), field("editor-type")
+		if original == "" && owner == "" && recordType == "" && raw == "" && editorType == "" {
 			continue
 		}
 		var old bind.RRsetKey
@@ -200,22 +206,38 @@ func rrsetChanges(id bind.ZoneID, fields url.Values) ([]bind.RRsetChange, error)
 				continue
 			}
 		}
+		input, typed := bind.TypedRRsetInput(editorType)
+		if typed {
+			recordType = input.Type
+		} else if editorType != "" && editorType != "syntax" {
+			return nil, bind.ErrRRsetChange
+		}
 		key, err := parseRRsetKey(id, owner, recordType)
 		if err != nil {
 			return nil, err
 		}
 		ttl, err := strconv.ParseUint(field("ttl"), 10, 31)
-		if err != nil || raw == "" {
-			return nil, bind.ErrRRsetChange
+		if err != nil {
+			return nil, &bind.RRsetFieldError{Field: "ttl"}
 		}
 		if original != "" && key != old {
 			changes = append(changes, bind.RRsetChange{RRsetKey: old})
 		}
 		var rdata []string
-		for line := range strings.SplitSeq(raw, "\n") {
-			if line = strings.TrimSpace(line); line != "" {
-				rdata = append(rdata, line)
+		if typed {
+			rdata, err = typedRRsetRecords(input, id.Name, "rrset-"+n+"-", fields)
+			if err != nil {
+				return nil, err
 			}
+		} else {
+			for line := range strings.SplitSeq(raw, "\n") {
+				if line = strings.TrimSpace(line); line != "" {
+					rdata = append(rdata, line)
+				}
+			}
+		}
+		if len(rdata) == 0 {
+			return nil, &bind.RRsetFieldError{Field: "data"}
 		}
 		changes = append(changes, bind.RRsetChange{RRsetKey: key, TTL: uint32(ttl), RData: rdata})
 	}
@@ -223,6 +245,34 @@ func rrsetChanges(id bind.ZoneID, fields url.Values) ([]bind.RRsetChange, error)
 		return nil, bind.ErrDraftChange
 	}
 	return changes, nil
+}
+
+func typedRRsetRecords(input bind.RRsetInput, origin, prefix string, fields url.Values) ([]string, error) {
+	columns := make([][]string, len(input.Fields))
+	for i, field := range input.Fields {
+		columns[i] = fields[prefix+input.Type+"-"+field.Name]
+		if len(columns[i]) != len(columns[0]) {
+			return nil, bind.ErrRRsetChange
+		}
+	}
+	values := make([]string, len(columns))
+	var records []string
+	for row := range columns[0] {
+		blank := true
+		for column := range columns {
+			values[column] = columns[column][row]
+			blank = blank && strings.TrimSpace(values[column]) == ""
+		}
+		if blank {
+			continue
+		}
+		data, err := input.RData(origin, values)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, data)
+	}
+	return records, nil
 }
 
 func parseRRsetKey(zone bind.ZoneID, owner, typeField string) (bind.RRsetKey, error) {

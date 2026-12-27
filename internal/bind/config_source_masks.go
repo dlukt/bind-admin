@@ -148,7 +148,7 @@ func (p configSourceProjection) render(editor bool) string {
 			marker = p.marker(i)
 		}
 		out.WriteString(marker)
-		for _, ending := range configLineEndings(p.original[mask.start:mask.end]) {
+		for _, ending := range sourceLineEndings(p.original[mask.start:mask.end]) {
 			out.WriteString(ending)
 		}
 		offset = mask.end
@@ -158,7 +158,7 @@ func (p configSourceProjection) render(editor bool) string {
 }
 
 func (p configSourceProjection) restore(text string) (string, []configSourceMask, error) {
-	text = restoreConfigLineEndings(p.text, text)
+	text = restoreSourceLineEndings(p.text, text)
 	var out strings.Builder
 	var spans []configSourceMask
 	for i, mask := range p.masks {
@@ -168,7 +168,7 @@ func (p configSourceProjection) restore(text string) (string, []configSourceMask
 		}
 		raw := p.original[mask.start:mask.end]
 		// The placeholder includes blank lines for a multiline value.
-		for range configLineEndings(raw) {
+		for range sourceLineEndings(raw) {
 			switch {
 			case strings.HasPrefix(tail, "\r\n"):
 				tail = tail[2:]

@@ -30,17 +30,18 @@ func (d DraftDeclaration) IsSecondary() bool {
 	return d == DraftCreateSecondary || d == DraftEditSecondary
 }
 
-// DraftChange adds one declaration change, RRset changes, or both for a zone.
+// DraftChange adds a declaration, RRset changes, or a masterfile source edit.
 // MasterText contains the initial masterfile for a create. Multiple entries
 // for a zone can supply independent RRsets but only one declaration change.
 type DraftChange struct {
-	Zone        ZoneID            `json:"zone"`
-	Declaration DraftDeclaration  `json:"declaration"`
-	ConfigPath  string            `json:"configPath"`
-	MasterFile  string            `json:"masterFile"`
-	MasterText  string            `json:"masterText"`
-	RRsets      []RRsetChange     `json:"rrsets"`
-	Secondary   *SecondaryOptions `json:"secondary,omitempty"`
+	Zone         ZoneID              `json:"zone"`
+	Declaration  DraftDeclaration    `json:"declaration"`
+	ConfigPath   string              `json:"configPath"`
+	MasterFile   string              `json:"masterFile"`
+	MasterText   string              `json:"masterText"`
+	RRsets       []RRsetChange       `json:"rrsets"`
+	MasterSource *MasterSourceChange `json:"masterSource"`
+	Secondary    *SecondaryOptions   `json:"secondary,omitempty"`
 }
 
 // FileRevision identifies a file's base bytes. Exists distinguishes a new
@@ -196,6 +197,10 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		if !change.Declaration.IsSecondary() && change.Secondary != nil {
 			return nil, ErrDraftChange
 		}
+		if change.MasterSource != nil && (change.Declaration != "" || len(change.RRsets) != 0 ||
+			!validPath(change.MasterSource.Path) || len(change.MasterSource.Revision) != 2*sha256.Size) {
+			return nil, ErrDraftChange
+		}
 		switch change.Declaration {
 		case DraftCreateSecondary, DraftEditSecondary:
 			if change.Secondary == nil || change.MasterFile != "" || change.MasterText != "" ||
@@ -210,7 +215,7 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 			}
 		case "", DraftRemove:
 			if change.MasterFile != "" || change.MasterText != "" || change.ConfigPath != "" ||
-				(change.Declaration == "" && len(change.RRsets) == 0) {
+				(change.Declaration == "" && len(change.RRsets) == 0 && change.MasterSource == nil) {
 				return nil, ErrDraftChange
 			}
 		default:
@@ -225,6 +230,12 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		for _, rrset := range change.RRsets {
 			rrset.RData = slices.Clone(rrset.RData)
 			plan.RRsets = append(plan.RRsets, rrset)
+		}
+		if change.MasterSource != nil {
+			if plan.MasterSource != nil {
+				return nil, ErrDraftConflict
+			}
+			plan.MasterSource = new(*change.MasterSource)
 		}
 		if change.Declaration != "" {
 			if plan.Declaration != "" {
@@ -243,7 +254,8 @@ func draftPlans(changes []DraftChange) ([]*draftZonePlan, error) {
 		}
 	}
 	for _, plan := range plans {
-		if (plan.Declaration == DraftRemove || plan.Declaration.IsSecondary()) && len(plan.RRsets) != 0 {
+		if (plan.Declaration == DraftRemove || plan.Declaration.IsSecondary()) && len(plan.RRsets) != 0 ||
+			plan.MasterSource != nil && (plan.Declaration != "" || len(plan.RRsets) != 0) {
 			return nil, ErrDraftConflict
 		}
 	}
@@ -357,16 +369,34 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 	if err := d.rememberMasterBases(master, newPath); err != nil {
 		return err
 	}
+	baseSOAs := apexSOAs(master)
 	var edits []MasterFileEdit
-	if len(plan.RRsets) != 0 {
+	switch {
+	case plan.MasterSource != nil:
+		edit, err := d.planMasterSource(ctx, master, *plan.MasterSource)
+		if err != nil {
+			return err
+		}
+		if string(edit.Before) != string(edit.After) {
+			master, err = d.scanDraftMaster(ctx, master, map[string]string{edit.Path: string(edit.After)})
+			if err != nil {
+				return err
+			}
+			plan.masterPaths = append(slices.Clone(plan.masterPaths), master.paths...)
+			edits = append(edits, edit)
+		}
+		if err := master.Validate(); err != nil {
+			return err
+		}
+	case len(plan.RRsets) != 0:
 		edits, err = d.instance.proposeRRsetEdits(ctx, master, newPath, plan.RRsets)
-	} else {
+	default:
 		err = master.Validate()
 	}
 	if err != nil {
 		return err
 	}
-	master.records = apexSOAs(master)
+	master.records = baseSOAs
 	plan.master = master
 	plan.ownEdits = make(map[string]bool)
 	candidate := plan.MasterText

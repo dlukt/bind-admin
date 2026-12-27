@@ -69,11 +69,13 @@ esac
 	adminPage := bindTestGET(h, detail, adminToken, false)
 	assertBindResponse(t, adminPage, http.StatusOK,
 		[]string{"192.0.2.77", "Edit records on the primary server.", layouts.ZoneTransferPath + "refresh", layouts.ZoneTransferPath + "retransfer"},
-		[]string{layouts.ZoneTransferPath + "notify", "Add or edit RRsets"})
+		[]string{layouts.ZoneTransferPath + "notify", layouts.ZoneSourcePath, "Add or edit RRsets"})
 	readerPage := bindTestGET(h, detail, readerToken, false)
 	assertBindResponse(t, readerPage, http.StatusOK, []string{"192.0.2.77", "Download zone"},
 		[]string{layouts.ZoneTransferPath, layouts.SecondaryEditPath, "Add or edit RRsets"})
 	assertBindResponse(t, bindTestGET(h, zonePath(layouts.ZoneRecordsPath, id, "secondary"), adminToken, false),
+		http.StatusUnprocessableEntity, []string{"Edit records on the primary server."}, nil)
+	assertBindResponse(t, bindTestGET(h, zonePath(layouts.ZoneSourcePath, id, "secondary"), adminToken, false),
 		http.StatusUnprocessableEntity, []string{"Edit records on the primary server."}, nil)
 
 	post := func(action, session, csrf, view string) *httptest.ResponseRecorder {

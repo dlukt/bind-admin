@@ -36,8 +36,11 @@ templ DraftPreviewResult(locale localize.Locale, data DraftPageData) {
 				@draftConfirmation(locale, data)
 			}
 		}
-		if data.ZoneURL != "" || data.BackURL != "" {
+		if data.ZoneURL != "" || data.BackURL != "" || data.SourceURL != "" {
 			<div class="bind-actions">
+				if data.SourceURL != "" {
+					<a class="bind-link" href={ templ.SafeURL(data.SourceURL) }>{ locale.Text("BindMasterSourceEdit") }</a>
+				}
 				if data.ZoneURL != "" {
 					<a class="bind-link" href={ templ.SafeURL(data.ZoneURL) }>{ locale.Text("BindDraftOpenZone") }</a>
 				}

@@ -6,7 +6,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 
 ## Aufgabenstatus
 
-**20 von 34 Aufgaben erledigt.**
+**21 von 34 Aufgaben erledigt.**
 
 - [x] [T1.1 · Isolierte BIND-Testumgebung](#t11--isolierte-bind-testumgebung)
 - [x] [T1.2 · BIND-Anbindung und Pfadgrenzen](#t12--bind-anbindung-und-pfadgrenzen)
@@ -24,7 +24,7 @@ Die Angaben in **k Tokens** schätzen den Arbeitskontext je Task aus relevanten 
 - [x] [T2.7 · Aktivieren, verifizieren und zurückrollen](#t27--aktivieren-verifizieren-und-zurückrollen)
 - [x] [T2.8 · Arbeitsablauf für statische Zonen im Browser](#t28--arbeitsablauf-für-statische-zonen-im-browser)
 - [ ] [T2.9 · Typisierte RRsets und Quelltextmodus](#t29--typisierte-rrsets-und-quelltextmodus)
-- [ ] [T3.1 · Geprüfter Quelltexteditor für Konfiguration](#t31--geprüfter-quelltexteditor-für-konfiguration)
+- [x] [T3.1 · Geprüfter Quelltexteditor für Konfiguration](#t31--geprüfter-quelltexteditor-für-konfiguration)
 - [ ] [T3.2 · Strukturierte Server- und View-Einstellungen](#t32--strukturierte-server--und-view-einstellungen)
 - [ ] [T3.3 · Logging, Statistikkanäle und Zugriffsrichtlinien](#t33--logging-statistikkanäle-und-zugriffsrichtlinien)
 - [ ] [T3.4 · Secondary-Zonen und Transferaktionen](#t34--secondary-zonen-und-transferaktionen)

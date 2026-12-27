@@ -147,6 +147,9 @@ templ bindFilterActions(locale localize.Locale, route string, active bool) {
 templ bindIssue(locale localize.Locale, problem BindProblem) {
 	<p class="bind-issue" role="status">
 		{ locale.Text(problem.Message) }
+		if problem.Field != "" {
+			<strong>{ locale.Text(problem.Field) }</strong>
+		}
 		if problem.Source.File != "" {
 			<code>{ sourceLocation(problem.Source) }</code>
 		}

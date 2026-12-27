@@ -29,9 +29,10 @@ type masterStatement struct {
 }
 
 type masterLexer struct {
-	text     string
-	pos      int
-	pathScan bool
+	text      string
+	pos       int
+	pathScan  bool
+	onComment func(textSpan)
 }
 
 func (l *masterLexer) next() (masterStatement, error) {
@@ -57,6 +58,13 @@ func (l *masterLexer) next() (masterStatement, error) {
 				l.pos += end
 			} else {
 				l.pos = len(l.text)
+			}
+			if l.onComment != nil {
+				end := l.pos
+				if l.text[end-1] == '\r' {
+					end--
+				}
+				l.onComment(textSpan{start: start + 1, end: end})
 			}
 			continue
 		case '\r', '\n':

@@ -29,6 +29,7 @@ func (h *handler) registerZoneWorkflow(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+layouts.SecondaryCreatePath, h.authorize(edit, h.createSecondary))
 	mux.HandleFunc("GET "+layouts.SecondaryEditPath, h.authorize(edit, h.editSecondary))
 	mux.HandleFunc("GET "+layouts.ZoneRecordsPath, h.authorize(edit, h.rrsetEditor))
+	mux.HandleFunc("GET "+layouts.ZoneSourcePath, h.authorize(edit, h.zoneSourceEditor))
 	mux.HandleFunc("GET "+layouts.ZoneExportPath, h.authorize(endpoint{
 		rule: sectionAccess["/zones"], action: journal.ExportZone,
 	}, h.exportZone))
@@ -105,6 +106,9 @@ func browserDraftChanges(fields url.Values) ([]bind.DraftChange, string, error) 
 	case "rrsets":
 		back = zoneDetailPath(id, "primary")
 		change.RRsets, err = rrsetChanges(id, fields)
+	case "master-source":
+		back = zoneSourcePath(id, "", 0)
+		change.MasterSource, err = masterSourceChange(fields)
 	default:
 		err = bind.ErrDraftChange
 	}
