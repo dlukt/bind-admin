@@ -70,7 +70,7 @@ func TestConfigSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Version != "9.20.32" || !settings.HTTP || len(settings.Scopes) != 8 ||
+	if settings.Version != "9.20.32" || !settings.HTTP || len(settings.Scopes) != 10 ||
 		settings.Scopes[0].Source.File != optionsPath || settings.Scopes[1].Name != "site" ||
 		settings.Scopes[2].Class != "IN" || settings.Scopes[2].Name != "inside" {
 		t.Fatalf("unexpected settings scopes: %+v", settings.Scopes)

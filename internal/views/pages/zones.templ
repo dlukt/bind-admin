@@ -183,9 +183,13 @@ templ ZoneDetailsResult(locale localize.Locale, data ZoneDetailsData) {
 						</div>
 					}
 					@bindDate(locale, "BindNextKeyEvent", data.Status.NextKeyEvent)
+					@bindDate(locale, "BindDNSSECNextResign", data.Status.NextResign)
 				</dl>
 			}
 		</section>
+		if data.DNSSEC != nil {
+			@zoneDNSSEC(locale, *data.DNSSEC)
+		}
 		@zoneTransferPanel(locale, data)
 		@zoneEvents(locale, data)
 		if data.Zone.Source.File != "" || data.MasterFile != "" || data.MasterProblem != "" {

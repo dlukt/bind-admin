@@ -81,6 +81,7 @@ type ZoneStatus struct {
 	Dynamic      *bool
 	KeyMode      string
 	NextKeyEvent time.Time
+	NextResign   time.Time
 
 	sourceFiles string
 }
@@ -181,6 +182,7 @@ func readZoneStatus(output string, zone Zone) (ZoneStatus, error) {
 		Dynamic:      statusBool(fields["dynamic"]),
 		KeyMode:      keyMode,
 		NextKeyEvent: statusTime(fields["next key event"]),
+		NextResign:   statusTime(fields["next resign time"]),
 		sourceFiles:  fields["files"],
 	}, nil
 }

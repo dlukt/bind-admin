@@ -192,10 +192,13 @@ func safeDraftDiagnostic(message string) string {
 		}
 	}
 	switch message {
-	case "bad dotted quad", "bad IPv6 address", "bad zone", "file not found",
+	case "bad base64 encoding", "bad dotted quad", "bad hex encoding", "bad IPv6 address", "bad zone", "file not found",
 		"invalid number", "not a valid number", "out of range", "permission denied",
 		"syntax error", "unexpected end of input", "unknown RR type":
 		return message
+	}
+	if strings.Contains(message, "option 'dnssec-policy ") && strings.HasSuffix(message, "' has no matching dnssec-policy config") {
+		return "no matching dnssec-policy config"
 	}
 	for _, reason := range []string{
 		"unknown option", "unknown RR type", "unexpected token", "unexpected end of input",
