@@ -111,6 +111,8 @@ type ZoneDetailsData struct {
 	StatusProblem    string
 	MasterFile       string
 	MasterProblem    string
+	InlineSource     bool
+	CanRemovePrimary bool
 	Options          []bind.DirectiveSummary
 	Events           bind.ZoneEvents
 	LogProblem       string

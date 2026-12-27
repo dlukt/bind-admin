@@ -112,7 +112,7 @@ func (b *Instance) validateConfiguration(ctx context.Context, draft *Draft) (res
 	}
 	for _, candidate := range zones {
 		id := candidate.zone.ID
-		if !affected[id] || !candidate.zone.IsStaticPrimary() {
+		if !affected[id] || !candidate.zone.HasStaticPrimarySource() {
 			continue
 		}
 		check, _, err := b.checkCandidateZone(ctx, workspace, scan.directory, candidate)

@@ -46,11 +46,11 @@ func (h *handler) zoneSourceEditor(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case zone.Type == namedzone.ZoneSecondary:
 		err = bind.ErrSecondaryReadOnly
-	case !zone.IsStaticPrimary():
+	case !zone.HasStaticPrimarySource():
 		err = bind.ErrNotStaticPrimary
 	default:
 		var master *bind.MasterFile
-		master, err = h.bind.ReadMasterFile(r.Context(), inventory.WorkingDirectory, zone.ID, zone.MasterFile.Path)
+		master, err = h.bind.ReadStaticPrimarySource(r.Context(), inventory, zone)
 		if err == nil {
 			data.Paths = h.bind.EditableMasterSourcePaths(master)
 			if file == "" && len(data.Paths) != 0 {

@@ -67,10 +67,10 @@ func (s draftSOASerial) proposal(live []uint32) (uint32, error) {
 
 // A nil value records a BIND-confirmed absence. A missing map entry
 // means the running state could not be read.
-func (b *Instance) readDraftSerials(ctx context.Context, zones []Zone) (map[ZoneID]*uint32, error) {
+func (b *Instance) readDraftSerials(ctx context.Context, zones []Zone) (map[ZoneID]*ZoneStatus, error) {
 	statusContext, cancel := context.WithTimeout(ctx, b.runner.timeout)
 	defer cancel()
-	loaded := make(map[ZoneID]*uint32)
+	loaded := make(map[ZoneID]*ZoneStatus)
 	slices.SortFunc(zones, func(a, b Zone) int { return compareDraftZone(a.ID, b.ID) })
 	for _, zone := range zones {
 		if statusContext.Err() != nil {
@@ -79,7 +79,11 @@ func (b *Instance) readDraftSerials(ctx context.Context, zones []Zone) (map[Zone
 		status, err := b.ZoneStatus(statusContext, zone)
 		switch {
 		case err == nil:
-			loaded[zone.ID] = new(status.Serial)
+			if zone.InlineSigning && zone.verifyInlineSource(status) != nil ||
+				!zone.InlineSigning && (status.SignedSerial != nil || status.Dynamic != nil && *status.Dynamic) {
+				return nil, ErrZoneStatusChanged
+			}
+			loaded[zone.ID] = &status
 		case errors.Is(err, errZoneAbsent), errors.Is(err, ErrZoneUnloaded):
 			loaded[zone.ID] = nil
 		}
@@ -101,9 +105,12 @@ func (b *Instance) verifyDraftSerials(ctx context.Context, draft *Draft) error {
 	for _, group := range draft.serials {
 		var live []uint32
 		for _, target := range group.targets {
-			serial, observed := loaded[target.zone.ID]
-			if serial != nil {
-				live = append(live, *serial)
+			status, observed := loaded[target.zone.ID]
+			if status != nil {
+				live = append(live, status.Serial)
+				if status.SignedSerial != nil {
+					live = append(live, *status.SignedSerial)
+				}
 			}
 			// An existing file edit requires a control response. A newly
 			// declared zone can start with its initial serial when offline.
@@ -199,6 +206,9 @@ func (d *draftBuilder) planSOASerials(ctx context.Context, affected map[ZoneID]*
 		group.proposal.targets = append(group.proposal.targets, draftSerialTarget{zone: zone.target, wasLive: zone.ActiveSerial != nil})
 		if zone.ActiveSerial != nil {
 			group.live = append(group.live, *zone.ActiveSerial)
+		}
+		if zone.signedSerial != nil {
+			group.live = append(group.live, *zone.signedSerial)
 		}
 	}
 

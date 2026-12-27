@@ -451,6 +451,16 @@ and journal. The result is checked against a fresh signed transfer and RNDC
 status in the selected view. If the result is unconfirmed after a lost reply,
 open the zone and check its live RRsets before submitting another draft.
 
+### Inline-signing sources
+
+The zone detail shows the configured unsigned masterfile and BIND's observed
+signing status, including the unsigned and signed SOA serials. Static edits
+use the usual write grants and reload the unsigned source. Dynamic edits use
+DNS UPDATE. Include the unsigned masterfile, its includes and its journal
+directory in `BIND_READ_ROOTS` so the application can check the source RRsets
+and serial before sending an update. BIND generates the signed zone and
+manages signing keys and journals.
+
 ## BIND integration smoke test
 
 Use Docker with BuildKit to run the smoke test on Debian 13 Trixie. The default variant installs `bind9`, `bind9-utils`, and `bind9-dnsutils` from the Debian repositories. The `isc` variant builds the pinned ISC 9.20.32 release from source and verifies its archive checksum. [ISC release archive](https://ftp.isc.org/isc/bind9/9.20.32/)
@@ -462,7 +472,7 @@ make test-bind BIND_TEST_VARIANT=isc
 
 Each run uses its own container loopback. DNS listens on `127.0.0.1:15353` and RNDC on `127.0.0.1:19530`. A temporary filesystem holds the working files and the per-run RNDC key.
 
-The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory. A separate instance on the container loopback exercises dynamic RRset changes, view selection, competing updates, policy refusal and an unconfirmed reply timeout.
+The test checks the included configuration and both Primary masterfiles with `named-checkconf` and `named-checkzone`, starts `named`, and calls `rndc status`. Then it queries `www.example.test` from two loopback addresses and checks that the internal and public views return different expected records. The Go adapter probes the same running instance and checks that it reports a disconnected control channel and a read-only zone directory. A separate instance on the container loopback exercises dynamic RRset changes, view selection, competing updates, policy refusal and an unconfirmed reply timeout. Inline-signing integration verifies BIND-generated signatures over edited static and dynamic RRsets.
 
 Run `make test-bind-browser` to exercise static zone creation, batch RRset editing, conflict review, removal and import with Chromium and the Trixie BIND package. The tests verify SOA and record answers through the appropriate view and check zone access as a reader with an individual grant. They check TSIG file attachment, update rules and statistics activation, and exercise configuration, reload, cache and DNS actions under the nonce CSP. The dynamic-zone workflow also checks the signed update preview, CSRF, live DNS verification and the read-only editor state for granted readers.
 

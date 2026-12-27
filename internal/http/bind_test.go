@@ -172,7 +172,7 @@ func TestReadOnlyBINDPages(t *testing.T) {
 
 	path := "/zones/detail?name=example.test.&class=IN&type=primary&view="
 	assertBindResponse(t, bindTestGET(h, path+"private-public", adminToken, false), 200,
-		[]string{"Loaded SOA serial", "2402", "3402", "DNSSEC signed", "Inline signing", "Automatic", "public.db", "2026-12-26 14:01:00 UTC", "BIND could not access the master file."},
+		[]string{"Unsigned SOA serial", "Signed SOA serial", "2402", "3402", "DNSSEC signed", "Inline signing", "Automatic", "public.db", "2026-12-26 14:01:00 UTC", "BIND could not access the master file."},
 		[]string{"1301"})
 	assertBindResponse(t, bindTestGET(h, path+"internal", readerToken, false), 200,
 		[]string{"1301", "2000", "internal.db", "The master file is missing"}, []string{"2402", "private-public", "internal-zones.conf", "views.conf"})

@@ -175,7 +175,10 @@ func planRestorationSerials(plan *draftActivationPlan, live map[ZoneID]DraftZone
 			continue
 		}
 		bases := []uint32{*before}
-		for _, seen := range []*uint32{zone.Initial.LoadedSerial, live[zone.ID].LoadedSerial} {
+		for _, seen := range []*uint32{
+			zone.Initial.LoadedSerial, zone.Initial.SignedSerial,
+			live[zone.ID].LoadedSerial, live[zone.ID].SignedSerial,
+		} {
 			if seen != nil {
 				bases = append(bases, *seen)
 			}

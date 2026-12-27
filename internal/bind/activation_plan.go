@@ -38,6 +38,7 @@ type activationZoneImage struct {
 	SOA           *dns.SOA
 	Witness       *activationRRset
 	AllowUnloaded bool
+	InlineSigning bool
 }
 
 // Keep position data for the original SOA even when the candidate changes
@@ -128,12 +129,12 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 				return nil, &DraftActivationError{Operation: "dns-target", Zone: change.ID, Err: err}
 			}
 		}
-		oldMaster, err := activationMaster(ctx, before, oldInventory, change.ID, plan.MasterPaths)
+		oldMaster, oldSource, err := activationMaster(ctx, before, oldInventory, change.ID, plan.MasterPaths)
 		if err != nil && change.Declaration != DraftRemove {
 			return nil, err
 		}
 		if oldMaster != nil {
-			zone.Before, zone.BeforeSOA = activationImage(oldMaster, draft, oldInventory, change.ID)
+			zone.Before, zone.BeforeSOA = activationImage(oldMaster, draft, oldInventory, change.ID, oldSource.InlineSigning)
 			if change.Declaration == DraftRemove {
 				plan.RestoreReload = append(plan.RestoreReload, change.ID)
 			}
@@ -145,12 +146,12 @@ func (b *Instance) planDraftActivation(ctx context.Context, draft *Draft) (*draf
 			// prove that its prior declaration can be loaded.
 			zone.Before = &activationZoneImage{}
 		}
-		newMaster, err := activationMaster(ctx, after, newInventory, change.ID, plan.MasterPaths)
+		newMaster, newSource, err := activationMaster(ctx, after, newInventory, change.ID, plan.MasterPaths)
 		if err != nil {
 			return nil, err
 		}
 		if newMaster != nil {
-			zone.After, _ = activationImage(newMaster, draft, newInventory, change.ID)
+			zone.After, _ = activationImage(newMaster, draft, newInventory, change.ID, newSource.InlineSigning)
 			if zone.After.SOA == nil || change.ProposedSerial == nil || zone.After.SOA.Serial != *change.ProposedSerial {
 				return nil, ErrDraftConflict
 			}
@@ -187,43 +188,43 @@ func classicActivationImage(inventory *Inventory, change DraftZone) *activationZ
 	return nil
 }
 
-func activationMaster(ctx context.Context, inputs *candidateInputs, inventory *Inventory, id ZoneID, paths map[string]string) (*MasterFile, error) {
+func activationMaster(ctx context.Context, inputs *candidateInputs, inventory *Inventory, id ZoneID, paths map[string]string) (*MasterFile, Zone, error) {
 	matches := inventory.FindZones(id)
 	for _, zone := range matches {
 		source := id
 		if zone.InView != nil {
-			if origin, ok := inventory.InViewSource(zone); ok && origin.IsStaticPrimary() {
+			if origin, ok := inventory.InViewSource(zone); ok && origin.HasStaticPrimarySource() {
 				source = origin.ID
 			} else {
 				continue
 			}
-		} else if !zone.IsStaticPrimary() {
+		} else if !zone.HasStaticPrimarySource() {
 			continue
 		}
-		master, err := inventory.staticPrimary(source)
+		master, err := inventory.staticPrimarySource(source)
 		if err != nil {
-			return nil, err
+			return nil, Zone{}, err
 		}
 		result, err := scanMasterFile(ctx, source, master.MasterFile.Path, func(name string, _ int64) (string, string, error) {
 			return inputs.read(inventory.WorkingDirectory, name)
 		})
 		if err != nil {
-			return nil, err
+			return nil, Zone{}, err
 		}
 		for name, path := range result.targets {
 			key := absoluteBINDPath(inventory.WorkingDirectory, name)
 			if prior := paths[key]; prior != "" && prior != path {
-				return nil, ErrDraftConflict
+				return nil, Zone{}, ErrDraftConflict
 			}
 			paths[key] = path
 		}
-		return result, nil
+		return result, master, nil
 	}
-	return nil, nil
+	return nil, Zone{}, nil
 }
 
-func activationImage(master *MasterFile, draft *Draft, inventory *Inventory, id ZoneID) (*activationZoneImage, *activationSOASource) {
-	image := &activationZoneImage{}
+func activationImage(master *MasterFile, draft *Draft, inventory *Inventory, id ZoneID, inlineSigning bool) (*activationZoneImage, *activationSOASource) {
+	image := &activationZoneImage{InlineSigning: inlineSigning}
 	apices := apexSOAs(master)
 	if len(apices) == 0 {
 		return image, nil

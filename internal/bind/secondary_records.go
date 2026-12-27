@@ -58,20 +58,25 @@ func (b *Instance) readRawZoneFile(ctx context.Context, workingDir string, zone 
 	if info.Size() > masterReadLimit {
 		return nil, ErrMasterLimit
 	}
-	runner := b.runner
-	runner.outputLimit = masterReadLimit
 	// BIND is the reader for its raw format. Pass the approved descriptor
 	// so the tool never resolves an unchecked path or opens text includes.
-	output, err := runner.runCaptured(ctx, "/", []*os.File{file}, b.cfg.Tools.CheckZone,
-		"-q", "-D", "-i", "none", "-k", "ignore", "-f", "raw", "-F", "text", "-o", "-", "-c", zone.ID.Class,
-		"--", zone.ID.Name, "/proc/self/fd/3")
+	return b.decodeStoredZone(ctx, zone.ID, path, "raw", "/proc/self/fd/3", []*os.File{file})
+}
+
+func (b *Instance) decodeStoredZone(ctx context.Context, id ZoneID, path, format, operand string, files []*os.File, journalArgs ...string) (*MasterFile, error) {
+	runner := b.runner
+	runner.outputLimit = masterReadLimit
+	args := []string{"-q", "-D", "-i", "none", "-k", "ignore", "-f", format, "-F", "text", "-o", "-", "-c", id.Class}
+	args = append(args, journalArgs...)
+	output, err := runner.runCaptured(ctx, "/", files, b.cfg.Tools.CheckZone, append(args, "--", id.Name, operand)...)
+
 	if errors.Is(err, ErrOutputLimit) {
 		return nil, ErrMasterLimit
 	}
 	if err != nil {
 		return nil, err
 	}
-	master, err := scanMasterFile(ctx, zone.ID, path, func(requested string, _ int64) (string, string, error) {
+	master, err := scanMasterFile(ctx, id, path, func(requested string, _ int64) (string, string, error) {
 		if requested != path {
 			return "", "", ErrMasterSyntax
 		}

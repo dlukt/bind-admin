@@ -49,10 +49,7 @@ func (h *handler) zoneMaster(r *http.Request, inventory *bind.Inventory, zone bi
 	if zone.IsDynamicPrimary() {
 		return h.bind.ReadDynamicPrimary(r.Context(), zone.ID)
 	}
-	if !zone.IsStaticPrimary() {
-		return nil, bind.ErrNotStaticPrimary
-	}
-	master, err := h.bind.ReadMasterFile(r.Context(), inventory.WorkingDirectory, zone.ID, zone.MasterFile.Path)
+	master, err := h.bind.ReadStaticPrimarySource(r.Context(), inventory, zone)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +76,9 @@ func (h *handler) zoneRecordsData(r *http.Request, inventory *bind.Inventory, zo
 	secondary := zone.Type == namedzone.ZoneSecondary
 	data := pages.ZoneRecordsData{
 		Query: query, CanEdit: !secondary && h.canEditZones(r), Secondary: secondary,
-		Dynamic: zone.IsDynamicPrimary(),
+		Dynamic: zone.IsDynamicPrimary(), InlineSigning: zone.InlineSigning,
 	}
-	if data.CanEdit && zone.IsStaticPrimary() {
+	if data.CanEdit && zone.HasStaticPrimarySource() {
 		data.SourceURL = zoneSourcePath(zone.ID, "", 0)
 	}
 	master, err := h.readableZoneMaster(r, inventory, zone)
@@ -97,7 +94,7 @@ func (h *handler) zoneRecordsData(r *http.Request, inventory *bind.Inventory, zo
 	term := strings.ToLower(query)
 	for _, set := range master.RRsets() {
 		row := rrsetRow(set)
-		row.ReadOnly = data.Dynamic && !bind.DynamicRRsetEditable(row.Type)
+		row.ReadOnly = data.Dynamic && !zone.RecordWritableByUpdate(row.Type)
 		if !bindMatch(term, row.Owner, row.TypeName(), strconv.FormatUint(uint64(row.TTL), 10)) &&
 			!bindMatch(term, row.RData...) {
 			continue
@@ -137,13 +134,13 @@ func (h *handler) rrsetEditor(w http.ResponseWriter, r *http.Request) {
 	master, err := h.zoneMaster(r, inventory, zone)
 	status := http.StatusOK
 	data := pages.RRsetEditorData{Zone: h.zoneRow(r, zone), Dynamic: zone.IsDynamicPrimary()}
-	if zone.IsStaticPrimary() {
+	if zone.HasStaticPrimarySource() {
 		data.SourceURL = zoneSourcePath(zone.ID, "", 0)
 	}
 	if err != nil {
 		data.Problem = h.draftProblem(r, err, "BindMasterUnavailable")
 		status = http.StatusUnprocessableEntity
-	} else if data.Rows, err = selectedRRsets(master, query["rrset"], data.Dynamic); err != nil {
+	} else if data.Rows, err = selectedRRsets(master, query["rrset"], zone); err != nil {
 		data.Problem.Message = "BindRRsetSelectionInvalid"
 		if errors.Is(err, bind.ErrDynamicRecord) {
 			data.Problem.Message = "BindDynamicRecord"
@@ -157,7 +154,7 @@ func (h *handler) rrsetEditor(w http.ResponseWriter, r *http.Request) {
 	_ = renderDocument(w, r, page.Locale, status, pages.RRsetEditor(page, data))
 }
 
-func selectedRRsets(master *bind.MasterFile, keys []string, dynamic bool) ([]pages.RRsetRow, error) {
+func selectedRRsets(master *bind.MasterFile, keys []string, zone bind.Zone) ([]pages.RRsetRow, error) {
 	if len(keys) > zoneRecordPageSize {
 		return nil, bind.ErrDraftLimit
 	}
@@ -173,10 +170,11 @@ func selectedRRsets(master *bind.MasterFile, keys []string, dynamic bool) ([]pag
 	}
 	rows := make([]pages.RRsetRow, len(keys))
 	count := 0
+	dynamic := zone.IsDynamicPrimary()
 	for _, set := range master.RRsets() {
 		row := pages.RRsetRow{RRsetKey: set.RRsetKey}
 		if i, ok := selected[row.FormKey()]; ok {
-			if dynamic && !bind.DynamicRRsetEditable(row.Type) {
+			if dynamic && !zone.RecordWritableByUpdate(row.Type) {
 				return nil, bind.ErrDynamicRecord
 			}
 			rows[i] = rrsetRow(set)

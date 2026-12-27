@@ -11,11 +11,12 @@ import (
 
 type draftAffectedZone struct {
 	DraftZone
-	target  Zone
-	master  *MasterFile
-	soa     draftSOARecord
-	advance bool
-	reload  bool
+	target       Zone
+	master       *MasterFile
+	soa          draftSOARecord
+	advance      bool
+	reload       bool
+	signedSerial *uint32
 }
 
 func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan, draft *Draft) error {
@@ -75,7 +76,8 @@ func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan,
 	}
 	for id, zone := range affected {
 		if active := addedSerials[id]; active != nil {
-			zone.ActiveSerial = active
+			zone.ActiveSerial = new(active.Serial)
+			zone.signedSerial = active.SignedSerial
 			zone.SerialRelevant = true
 		}
 		if zone.master != nil && (zone.advance || zone.ActiveSerial != nil && !serialAfter(zone.soa.serial(), *zone.ActiveSerial)) {
@@ -92,8 +94,11 @@ func (d *draftBuilder) projectZones(ctx context.Context, plans []*draftZonePlan,
 	if err != nil {
 		return err
 	}
-	for id, serial := range loaded {
-		affected[id].ActiveSerial = serial
+	for id, status := range loaded {
+		if status != nil {
+			affected[id].ActiveSerial = new(status.Serial)
+			affected[id].signedSerial = status.SignedSerial
+		}
 	}
 	if err := d.planSOASerials(ctx, affected, draft); err != nil {
 		return err
@@ -155,7 +160,7 @@ func (d *draftBuilder) masterDependents(ctx context.Context, affected map[ZoneID
 		if err != nil {
 			continue
 		}
-		if !zone.IsStaticPrimary() {
+		if !zone.HasStaticPrimarySource() {
 			nonStatic[path.absolute()] = true
 			continue
 		}

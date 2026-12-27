@@ -117,8 +117,12 @@ templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
 				</div>
 			}
 		</div>
-		if data.Dynamic {
-			<p class="bind-note">{ locale.Text("BindDynamicRecords") }</p>
+		if data.Dynamic || data.InlineSigning {
+			{{ label := "BindDynamicRecords" }}
+			if data.InlineSigning {
+				{{ label = "BindUnsignedRecords" }}
+			}
+			<p class="bind-note">{ locale.Text(label) }</p>
 		}
 		if data.Secondary {
 			<p class="bind-note">{ locale.Text("BindSecondaryPrimaryNotice") }</p>

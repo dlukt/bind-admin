@@ -171,6 +171,7 @@ type draftBuilder struct {
 	masterPaths     map[string]string
 	retainedMasters map[string]bool
 	transferFiles   map[string]bool
+	signingPaths    map[string]bool
 }
 
 const draftMaxChanges = 64
@@ -206,7 +207,7 @@ func (b *Instance) ProposeDraft(ctx context.Context, changes ...DraftChange) (*D
 		instance: b, inventory: inv, bases: make(map[string]FileRevision),
 		files: make(map[string]*draftFile), remaining: masterReadLimit,
 		masterPaths: make(map[string]string), retainedMasters: make(map[string]bool),
-		transferFiles: make(map[string]bool),
+		transferFiles: make(map[string]bool), signingPaths: b.signingPaths(inv),
 	}
 	for _, path := range inv.Files {
 		builder.bases[path] = FileRevision{Path: path, Exists: true, Digest: sha256.Sum256([]byte(inv.files[path].text))}
@@ -341,7 +342,11 @@ func (d *draftBuilder) planZone(ctx context.Context, plan *draftZonePlan) error 
 			ZoneDeclarationTarget{ID: plan.Zone, ConfigPath: plan.ConfigPath}, plan.MasterFile, plan.Declaration == DraftCreate)
 	} else {
 		var zone Zone
-		zone, err = d.inventory.staticPrimary(plan.Zone)
+		if plan.Declaration == DraftRemove {
+			zone, err = d.inventory.staticPrimary(plan.Zone)
+		} else {
+			zone, err = d.inventory.staticPrimarySource(plan.Zone)
+		}
 		if err == nil {
 			plan.existing = &zone
 			if plan.Declaration == DraftRemove {
@@ -433,6 +438,14 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 	if plan.Declaration == DraftImport && master.path != path {
 		return ErrDraftConflict
 	}
+	if err := checkSigningPaths(d.signingPaths, master.paths); err != nil {
+		return err
+	}
+	if plan.existing != nil {
+		if err := plan.existing.validateUnsignedRecords(master); err != nil {
+			return err
+		}
+	}
 	plan.masterPaths = master.paths
 	if err := d.rememberMasterBases(master, newPath); err != nil {
 		return err
@@ -450,6 +463,12 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 			if err != nil {
 				return err
 			}
+			if err := checkSigningPaths(d.signingPaths, master.paths); err != nil {
+				return err
+			}
+			if err := plan.existing.validateUnsignedRecords(master); err != nil {
+				return err
+			}
 			plan.masterPaths = append(slices.Clone(plan.masterPaths), master.paths...)
 			edits = append(edits, edit)
 		}
@@ -457,6 +476,13 @@ func (d *draftBuilder) planMaster(ctx context.Context, plan *draftZonePlan, path
 			return err
 		}
 	case len(plan.RRsets) != 0:
+		if plan.existing != nil {
+			for _, change := range plan.RRsets {
+				if plan.existing.managesSigningRecord(change.Type) {
+					return ErrInlineSigningRecord
+				}
+			}
+		}
 		edits, err = d.instance.proposeRRsetEdits(ctx, master, newPath, plan.RRsets)
 	default:
 		err = master.Validate()
@@ -579,6 +605,9 @@ func (d *draftBuilder) finish(ctx context.Context, plans []*draftZonePlan) (*Dra
 		file := d.files[path]
 		if file == nil {
 			continue
+		}
+		if d.signingPaths[path] {
+			return nil, ErrInlineSigningSource
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
