@@ -208,33 +208,40 @@ func (zone Zone) IsStaticPrimary() bool {
 	if zone.Type != namedzone.ZonePrimary || zone.MasterFile == nil {
 		return false
 	}
-	opts := zone.EffectiveOptions
-	if len(opts["update-policy"]) > 0 {
-		return false
-	}
+	return !primaryHasUpdates(zone.EffectiveOptions) && !primaryHasSigning(zone.EffectiveOptions)
+}
+
+func primaryHasSigning(opts OptionSet) bool {
 	for _, policy := range opts["dnssec-policy"] {
 		value, err := policy.statement.word()
 		if err != nil || !strings.EqualFold(value, "none") {
-			return false
+			return true
 		}
 	}
 	for _, signing := range opts["inline-signing"] {
 		value, err := signing.statement.word()
 		if err != nil {
-			return false
+			return true
 		}
 		switch strings.ToLower(value) {
 		case "no", "false", "0":
 		default:
-			return false
+			return true
 		}
+	}
+	return false
+}
+
+func primaryHasUpdates(opts OptionSet) bool {
+	if len(opts["update-policy"]) != 0 {
+		return true
 	}
 	for _, update := range opts["allow-update"] {
 		stmt := update.statement
 		// BIND marks an explicitly empty ACL as dynamic. Its static form
 		// is the built-in "none" ACL, which is equivalent to "!any".
 		if !plainBlock(stmt) || stmt.arguments() != "" || len(stmt.body) == 0 {
-			return false
+			return true
 		}
 		for _, item := range stmt.body {
 			head := skipTrivia(item.head)
@@ -245,11 +252,11 @@ func (zone Zone) IsStaticPrimary() bool {
 			token, rest, err := nextConfigToken(head)
 			if err != nil || !token.isWord() || item.hasBlock() ||
 				!strings.EqualFold(token.value(), word) || skipTrivia(rest) != "" {
-				return false
+				return true
 			}
 		}
 	}
-	return true
+	return false
 }
 
 func (b *Instance) zoneEditSource(inv *Inventory, name string) (*configFile, *Include, error) {

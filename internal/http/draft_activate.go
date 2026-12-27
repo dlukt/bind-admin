@@ -77,12 +77,18 @@ func (h *handler) applyConfirmedDraft(w http.ResponseWriter, r *http.Request, ki
 	status, outcome := http.StatusOK, journal.Succeeded
 	data.TransactionID = applied.TransactionID
 	data.Activation = applied.Activation
+	data.DNSUpdate = applied.DNSUpdate
+	if preview.RRsetDiff != nil {
+		data.ZoneURL = zoneDetailPath(preview.Zones[0].ID, "primary")
+	}
 	switch {
 	case applied.TransactionID == "" && errors.Is(err, bind.ErrDraftConflict):
 		status, outcome = http.StatusConflict, journal.Failed
 		data.Problem.Message = "BindDraftStale"
 		if data.Configuration {
 			data.Problem.Message = "BindConfigurationSourceStale"
+		} else if preview.RRsetDiff != nil {
+			data.Problem.Message = "BindDynamicStale"
 		}
 		if current := applied.Conflict; current != nil {
 			data.Preview = current
@@ -93,6 +99,9 @@ func (h *handler) applyConfirmedDraft(w http.ResponseWriter, r *http.Request, ki
 		}
 	case err != nil:
 		status, outcome = http.StatusUnprocessableEntity, journal.Failed
+		if errors.Is(err, bind.ErrDynamicUnconfirmed) {
+			outcome = journal.Unconfirmed
+		}
 		data.Problem = h.draftProblem(r, err, "BindDraftActivationFailed")
 		if applied.Activation == nil {
 			errors.As(err, &data.Failure)

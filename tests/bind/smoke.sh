@@ -4,6 +4,7 @@ set -eu
 umask 077
 workdir=$(mktemp -d)
 named_pid=
+dynamic_pid=
 
 cleanup() {
     status=$?
@@ -11,8 +12,16 @@ cleanup() {
         kill "$named_pid" 2>/dev/null || true
         wait "$named_pid" 2>/dev/null || true
     fi
-    if [ "$status" -ne 0 ] && [ -f "$workdir/named.log" ]; then
-        cat "$workdir/named.log" >&2
+    if [ -n "$dynamic_pid" ]; then
+        kill "$dynamic_pid" 2>/dev/null || true
+        wait "$dynamic_pid" 2>/dev/null || true
+    fi
+    if [ "$status" -ne 0 ]; then
+        for log in "$workdir/named.log" "$workdir/dynamic/named.log"; do
+            if [ -f "$log" ]; then
+                cat "$log" >&2
+            fi
+        done
     fi
     rm -rf "$workdir"
 }
@@ -69,6 +78,23 @@ done
 cat smoke.log
 
 export BIND_FIXTURE_DIR="$workdir"
+if [ "$#" -eq 0 ] || [ "${BIND_DYNAMIC_TEST:-}" = 1 ]; then
+    tsig-keygen -a hmac-sha256 dynamic-admin > dynamic/update.key
+    named-checkconf -z dynamic/named.conf
+    named -g -n 1 -c "$workdir/dynamic/named.conf" > dynamic/named.log 2>&1 &
+    dynamic_pid=$!
+    attempt=0
+    until timeout 2 rndc -c rndc.conf -p 19540 zonestatus dynamic.test IN internal > dynamic/smoke.log 2>&1; do
+        if ! kill -0 "$dynamic_pid" 2>/dev/null || [ "$attempt" -ge 20 ]; then
+            cat dynamic/smoke.log >&2
+            exit 1
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.2
+    done
+    export BIND_DYNAMIC_TEST=1
+fi
+
 if [ "$#" -gt 0 ]; then
     "$@"
 else

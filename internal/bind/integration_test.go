@@ -209,6 +209,9 @@ func TestIsolatedBind(t *testing.T) {
 	t.Run("activation", func(t *testing.T) {
 		testDraftActivationWithBIND(t, cfg)
 	})
+	t.Run("dynamic_updates", func(t *testing.T) {
+		testDynamicUpdatesWithBIND(t, cfg)
+	})
 
 	// Verify actual directory permissions and a failed control connection
 	// with the same unprivileged user as the live smoke test.

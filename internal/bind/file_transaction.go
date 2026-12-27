@@ -29,6 +29,7 @@ type DraftApplication struct {
 	Validation    DraftValidation
 	Conflict      *DraftPreview
 	Activation    *DraftActivation
+	DNSUpdate     *DraftDNSUpdateResult
 
 	conflictDraft *Draft
 }
@@ -80,7 +81,7 @@ func (b *Instance) applyDraft(ctx context.Context, draft *Draft, activate bool) 
 		return result, errors.Join(err, proposalErr)
 	}
 	preview := current.Preview()
-	if len(preview.Files) != 0 {
+	if preview.HasChanges() {
 		preview.Validation, proposalErr = b.ValidateDraft(ctx, current)
 	}
 	result.Conflict = &preview
@@ -97,6 +98,12 @@ func (b *Instance) applyDraftLocked(ctx context.Context, state *os.Root, draft *
 	}
 	if pending != nil {
 		return result, fmt.Errorf("%w: %s", ErrFileTransactionPending, pending.ID)
+	}
+	if draft.dnsUpdate != nil {
+		if !activate {
+			return result, ErrDynamicDraft
+		}
+		return b.activateDynamicDraft(ctx, draft)
 	}
 	if err := b.verifyDraftBases(ctx, draft); err != nil || len(draft.files) == 0 {
 		return result, err

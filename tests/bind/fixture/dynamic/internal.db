@@ -1,0 +1,9 @@
+$TTL 300
+@ IN SOA ns hostmaster ( 1 1h 15m 1w 5m )
+@ IN NS ns
+ns IN A 192.0.2.53
+www IN A 192.0.2.10
+www IN A 192.0.2.11
+*.wild IN A 192.0.2.42
+child IN NS ns.child
+ns.child IN A 192.0.2.80

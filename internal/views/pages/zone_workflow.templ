@@ -117,6 +117,9 @@ templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
 				</div>
 			}
 		</div>
+		if data.Dynamic {
+			<p class="bind-note">{ locale.Text("BindDynamicRecords") }</p>
+		}
 		if data.Secondary {
 			<p class="bind-note">{ locale.Text("BindSecondaryPrimaryNotice") }</p>
 			if data.CopySerial != nil {
@@ -171,7 +174,9 @@ templ zoneRecords(locale localize.Locale, zone ZoneRow, data ZoneRecordsData) {
 									</td>
 									if data.CanEdit {
 										<td>
-											<input type="checkbox" name="rrset" form="zone-rrset-selection" value={ row.FormKey() } aria-label={ locale.Text("BindRRsetSelect") + " " + row.Owner + " " + row.TypeName() }/>
+											if !row.ReadOnly {
+												<input type="checkbox" name="rrset" form="zone-rrset-selection" value={ row.FormKey() } aria-label={ locale.Text("BindRRsetSelect") + " " + row.Owner + " " + row.TypeName() }/>
+											}
 										</td>
 									}
 								</tr>
@@ -227,18 +232,24 @@ templ RRsetEditor(page layouts.ApplicationPage, data RRsetEditorData) {
 					<input type="hidden" name="csrf" value={ page.CSRF }/>
 					<input type="hidden" name="editor" value="rrsets"/>
 					@zoneIdentity(data.Zone.ID)
-					<p class="bind-note" id="rrset-editor-help">{ page.Locale.Text("BindRRsetEditorHelp") }</p>
+					<p class="bind-note" id="rrset-editor-help">
+						if data.Dynamic {
+							{ page.Locale.Text("BindDynamicEditorHelp") }
+						} else {
+							{ page.Locale.Text("BindRRsetEditorHelp") }
+						}
+					</p>
 					for i, row := range data.Rows {
 						<section class="bind-panel bind-stack" aria-labelledby={ rrsetField(i, "title") }>
 							<h2 id={ rrsetField(i, "title") }><code>{ row.Owner } · { row.TypeName() }</code></h2>
-							@rrsetEditorFields(page.Locale, row, i)
+							@rrsetEditorFields(page.Locale, row, i, data.Dynamic)
 						</section>
 					}
 					for n := range NewRRsetRows {
 						<details class="bind-panel bind-add-rrset" open?={ n == 0 && len(data.Rows) == 0 }>
 							<summary>{ page.Locale.Text("BindRRsetAdd") } { strconv.Itoa(n + 1) }</summary>
 							<div class="bind-stack">
-								@rrsetEditorFields(page.Locale, RRsetRow{TTL: 300}, len(data.Rows)+n)
+								@rrsetEditorFields(page.Locale, RRsetRow{TTL: 300}, len(data.Rows)+n, data.Dynamic)
 							</div>
 						</details>
 					}
@@ -251,7 +262,7 @@ templ RRsetEditor(page layouts.ApplicationPage, data RRsetEditorData) {
 	}
 }
 
-templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
+templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int, dynamic bool) {
 	<input type="hidden" name="rrset-row" value={ strconv.Itoa(index) }/>
 	if row.Owner != "" {
 		<input type="hidden" name={ rrsetField(index, "original") } value={ row.FormKey() }/>
@@ -267,6 +278,9 @@ templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
 				<select id={ rrsetField(index, "editor-type") } name={ rrsetField(index, "editor-type") }>
 					<option value="">{ locale.Text("BindRRsetChooseType") }</option>
 					for _, input := range bind.RRsetInputs {
+						if dynamic && input.Type == "SOA" {
+							continue
+						}
 						<option value={ input.Type } selected?={ input.Type == rrsetEditorType(row) }>{ input.Type }</option>
 					}
 					<option value="syntax" selected?={ rrsetEditorType(row) == "syntax" }>{ locale.Text("BindRRsetSyntax") }</option>
@@ -278,7 +292,9 @@ templ rrsetEditorFields(locale localize.Locale, row RRsetRow, index int) {
 			</div>
 		</div>
 		for _, form := range bind.RRsetInputs {
-			@rrsetTypedFields(locale, row, index, form)
+			if !dynamic || form.Type != "SOA" {
+				@rrsetTypedFields(locale, row, index, form)
+			}
 		}
 		<div class="bind-stack bind-rrset-data" data-rdata-type="syntax">
 			<div class="bind-field">

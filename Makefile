@@ -69,8 +69,8 @@ test-bind-browser: generate
 	docker run --rm --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 \
 		--cap-drop ALL --security-opt no-new-privileges \
 		--mount "type=bind,source=$$scratch/browser.test,target=/opt/bind-test/browser.test,readonly" \
-		bind-admin-bind-test:trixie-browser /opt/bind-test/smoke.sh \
-		/opt/bind-test/browser.test -test.run '^Test(ConfigurationServiceSettings|Operations|ZoneWorkflow)Browser$$' -test.v
+		--env BIND_DYNAMIC_TEST=1 bind-admin-bind-test:trixie-browser /opt/bind-test/smoke.sh \
+		/opt/bind-test/browser.test -test.run '^Test(ConfigurationServiceSettings|DynamicZoneWorkflow|Operations|ZoneWorkflow)Browser$$' -test.v
 
 # Use a separate image tag so both BIND browser fixtures can run concurrently.
 test-bind-secondary: generate

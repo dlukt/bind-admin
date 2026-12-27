@@ -27,6 +27,7 @@ type Config struct {
 	Tools           Tools
 	RNDC            RNDCConfig
 	DNSTargets      []DNSViewTarget
+	DNSUpdateKeys   []DNSUpdateKey
 }
 
 type Tools struct {
@@ -96,6 +97,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 			return Config{}, errDNSViewTargets
 		}
 	}
+	if value := getenv("BIND_DNS_UPDATE_KEYS"); value != "" {
+		if err := json.Unmarshal([]byte(value), &cfg.DNSUpdateKeys); err != nil {
+			return Config{}, errDNSUpdateKeys
+		}
+	}
 	return cfg.resolved()
 }
 
@@ -157,6 +163,10 @@ func (cfg Config) resolved() (Config, error) {
 	}
 	cfg.DNSTargets = slices.Clone(cfg.DNSTargets)
 	if err := validateDNSTargets(cfg.DNSTargets); err != nil {
+		return Config{}, err
+	}
+	cfg.DNSUpdateKeys = slices.Clone(cfg.DNSUpdateKeys)
+	if err := validateDNSUpdateKeys(cfg.DNSUpdateKeys); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

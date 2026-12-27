@@ -25,13 +25,19 @@ templ DraftPreviewResult(locale localize.Locale, data DraftPageData) {
 		if data.Failure != nil {
 			@draftFailure(locale, data.Failure)
 		}
+		if data.DNSUpdate != nil {
+			<p class="bind-note" role="status" data-dns-update-verified>
+				{ locale.Text("BindDynamicVerified") } · <code>{ data.DNSUpdate.Zone.Name } · { data.DNSUpdate.Zone.View } · { data.DNSUpdate.Zone.Class }</code>
+				· { locale.Text("BindDraftDNSSerial") } <code>{ draftSerial(data.DNSUpdate.Serial) }</code>
+			</p>
+		}
 		if data.Activation != nil {
 			@draftActivation(locale, data.TransactionID, data.Activation, data.Configuration)
 		} else if data.TransactionID != "" {
 			<p class="bind-note">{ locale.Text("BindDraftTransaction") } <code>{ data.TransactionID }</code></p>
 		}
 		if data.Preview != nil {
-			@draftPreviewPanels(locale, *data.Preview, data.Problem.Message == "" && data.Activation == nil)
+			@draftPreviewPanels(locale, *data.Preview, data.Problem.Message == "" && data.Activation == nil && data.DNSUpdate == nil)
 			if data.Confirmation != "" {
 				@draftConfirmation(locale, data)
 			}
@@ -56,13 +62,16 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 	if len(preview.Validation.Checks) > 0 {
 		@draftValidation(locale, preview.Validation)
 	}
-	if len(preview.Files) == 0 && empty {
+	if !preview.HasChanges() && empty {
 		<p class="application-empty" role="status">{ locale.Text("BindDraftNoChanges") }</p>
 	}
-	if len(preview.Files) > 0 {
+	if preview.HasChanges() {
 		<section class="bind-panel" aria-labelledby="draft-actions-title">
 			<h2 id="draft-actions-title">{ locale.Text("BindDraftActions") }</h2>
 			<ul>
+				if preview.RRsetDiff != nil {
+					<li><code>DNS UPDATE</code> · { locale.Text("BindDynamicEffect") }</li>
+				}
 				if preview.Reconfigure {
 					<li><code>rndc reconfig</code></li>
 				}
@@ -122,6 +131,12 @@ templ draftPreviewPanels(locale localize.Locale, preview bind.DraftPreview, empt
 		}
 		<section class="bind-panel" aria-labelledby="draft-files-title">
 			<h2 id="draft-files-title">{ locale.Text("BindDraftDiff") }</h2>
+			if preview.RRsetDiff != nil {
+				<pre class="bind-draft-diff" tabindex="0" aria-labelledby="draft-files-title"><code>{ preview.RRsetDiff.Text }</code></pre>
+				if preview.RRsetDiff.Truncated {
+					<p class="bind-note">{ locale.Text("BindDraftDiffTruncated") }</p>
+				}
+			}
 			for _, file := range preview.Files {
 				<h3><code>{ file.Path }</code></h3>
 				if file.Text != "" {
@@ -196,7 +211,9 @@ templ draftConfirmation(locale localize.Locale, data DraftPageData) {
 			for _, zone := range data.Preview.Zones {
 				<li>
 					@draftZoneIdentity(zone) ·
-					if zone.Kind == bind.ZoneInView {
+					if data.Preview.RRsetDiff != nil {
+						{ locale.Text("BindDynamicEffect") }
+					} else if zone.Kind == bind.ZoneInView {
 						{ locale.Text("BindClassicSharedEffect") }
 					} else {
 						{ draftEffect(locale, zone.Declaration) }
