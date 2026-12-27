@@ -1,0 +1,94 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/dlukt/bind-admin/internal/bind"
+	"github.com/dlukt/bind-admin/internal/localize"
+)
+
+templ operationalLogs(locale localize.Locale, logs OperationLogs) {
+	<section class="bind-panel bind-stack" aria-labelledby="bind-operation-logs">
+		<h2 id="bind-operation-logs">{ locale.Text("BindOperationalLogs") }</h2>
+		if logs.Problem != "" {
+			@bindIssue(locale, BindProblem{Message: logs.Problem})
+		} else if len(logs.Files) == 0 {
+			<p class="bind-note">{ locale.Text("BindOperationalLogsNotConfigured") }</p>
+		} else {
+			for i, file := range logs.Files {
+				<details open?={ i == 0 || file.Problem != "" }>
+					<summary class="bind-link cursor-pointer"><code>{ file.Name }</code></summary>
+					if file.Problem != "" {
+						@bindIssue(locale, BindProblem{Message: file.Problem})
+					} else {
+						if len(file.Events) == 0 {
+							<p class="bind-note">{ locale.Text("BindOperationalLogEmpty") }</p>
+						} else {
+							<ul class="bind-errors">
+								for _, event := range file.Events {
+									@operationalLogEvent(locale, event)
+								}
+							</ul>
+						}
+						if file.Limited {
+							<p class="bind-note">{ locale.Text("BindOperationalLogLimited") }</p>
+						}
+					}
+				</details>
+			}
+			if logs.Limited {
+				<p class="bind-note">{ locale.Text("BindOperationalLogsLimited") }</p>
+			}
+		}
+	</section>
+}
+
+templ operationalLogEvent(locale localize.Locale, event bind.LogEvent) {
+	<li>
+		<span>{ locale.Text("Bind" + event.Label) }</span>
+		if event.Time != "" {
+			<span class="bind-note">{ event.Time }</span>
+		}
+		if event.Zone.Name != "" {
+			<div><code>{ event.Zone.Name } · { event.Zone.View } · { event.Zone.Class }</code></div>
+		}
+		if event.Serial != nil {
+			<div class="bind-note">{ locale.Text("BindLogSerial") } <code>{ strconv.FormatUint(uint64(*event.Serial), 10) }</code></div>
+		}
+	</li>
+}
+
+templ serverStatistics(locale localize.Locale, data OperationStatistics) {
+	<section class="bind-panel bind-stack" aria-labelledby="bind-operation-statistics">
+		<h2 id="bind-operation-statistics">{ locale.Text("BindStatistics") }</h2>
+		if data.Statistics.Endpoint.IsValid() {
+			<dl class="bind-facts">
+				<div>
+					<dt>{ locale.Text("BindStatisticsChannel") }</dt>
+					<dd><code>{ data.Statistics.Endpoint.String() }</code></dd>
+				</div>
+				@bindDate(locale, "BindStarted", data.Statistics.Started)
+				@bindDate(locale, "BindStatisticsCollected", data.Statistics.Collected)
+			</dl>
+		}
+		if data.Problem != "" {
+			@bindIssue(locale, BindProblem{Message: data.Problem})
+		} else if len(data.Statistics.Groups) == 0 {
+			<p class="bind-note">{ locale.Text("BindStatisticsEmpty") }</p>
+		} else {
+			for _, group := range data.Statistics.Groups {
+				<div>
+					<h3>{ locale.Text("BindStatisticsGroup." + group.Name) }</h3>
+					<dl class="bind-facts">
+						for _, counter := range group.Counters {
+							<div>
+								<dt><code>{ counter.Name }</code></dt>
+								<dd class="bind-number">{ strconv.FormatUint(counter.Value, 10) }</dd>
+							</div>
+						}
+					</dl>
+				</div>
+			}
+		}
+	</section>
+}

@@ -104,6 +104,12 @@ templ ServiceStatus(locale localize.Locale, data ServiceData, csrf string) {
 				}
 			</section>
 		}
+		if data.Logs != nil {
+			@operationalLogs(locale, *data.Logs)
+		}
+		if data.Statistics != nil {
+			@serverStatistics(locale, *data.Statistics)
+		}
 	</div>
 }
 

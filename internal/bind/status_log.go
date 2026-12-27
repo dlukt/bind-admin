@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const statusLogLimit = 256 << 10
+const (
+	statusLogLimit       = 256 << 10
+	statusLogTargetLimit = 2048
+)
 
 var ErrNoStatusLog = errors.New("no BIND status log has been configured")
 
@@ -44,29 +47,9 @@ func (b *Instance) ReadStatusLog(ctx context.Context) (StatusLog, error) {
 	if b.cfg.StatusLog == "" {
 		return nil, ErrNoStatusLog
 	}
-	file, _, err := b.OpenRead(b.cfg.WorkDir, b.cfg.StatusLog)
+	text, _, err := b.readLogTail(ctx, b.cfg.StatusLog)
 	if err != nil {
 		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	start := max(0, info.Size()-statusLogLimit-1)
-	data, err := io.ReadAll(io.NewSectionReader(file, start, info.Size()-start))
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	text := string(data)
-	if start > 0 {
-		// Include a byte of lookbehind to detect a line at the read boundary.
-		_, text, _ = strings.Cut(text, "\n")
-	}
-	if end := strings.LastIndexByte(text, '\n'); end >= 0 {
-		text = text[:end+1]
-	} else {
-		text = ""
 	}
 	var records StatusLog
 	position := 0
@@ -76,12 +59,44 @@ func (b *Instance) ReadStatusLog(ctx context.Context) (StatusLog, error) {
 		}
 		position++
 		target, event := parseStatusEvent(strings.TrimSuffix(line, "\r"))
-		if target != "" && len(target) <= 2048 {
+		if target != "" && len(target) <= statusLogTargetLimit {
 			event.LoadError.Position = position
 			records = append(records, statusLogRecord{target: target, event: event})
 		}
 	}
 	return records, nil
+}
+
+func (b *Instance) readLogTail(ctx context.Context, path string) (text string, limited bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	file, _, err := b.OpenRead(b.cfg.WorkDir, path)
+	if err != nil {
+		return "", false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", false, err
+	}
+	start := max(0, info.Size()-statusLogLimit)
+	// A byte of lookbehind lets us distinguish a complete first line.
+	offset := max(0, start-1)
+	data, err := io.ReadAll(io.NewSectionReader(file, offset, info.Size()-offset))
+	if err != nil {
+		return "", false, err
+	}
+	text = string(data)
+	if start > 0 {
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	if end := strings.LastIndexByte(text, '\n'); end >= 0 {
+		text = text[:end+1]
+	} else {
+		text = ""
+	}
+	return text, start > 0, ctx.Err()
 }
 
 // ZoneEvents assigns events to declarations in the full inventory. It omits
@@ -107,13 +122,22 @@ func (log StatusLog) ZoneEvents(inventory *Inventory) map[ZoneID]ZoneEvents {
 }
 
 func parseStatusEvent(line string) (string, ZoneEvents) {
-	at, event := logTimestamp(line)
-	for _, prefix := range []string{"zoneload: ", "xfer-in: "} {
+	at, event := statusLogMessage(line)
+	return parseZoneStatusEvent(at, event)
+}
+
+func statusLogMessage(line string) (at, event string) {
+	at, event = logTimestamp(line)
+	for _, prefix := range []string{"general: ", "zoneload: ", "xfer-in: "} {
 		event = strings.TrimPrefix(event, prefix)
 	}
 	for _, prefix := range []string{"notice: ", "info: ", "warning: ", "error: "} {
 		event = strings.TrimPrefix(event, prefix)
 	}
+	return at, event
+}
+
+func parseZoneStatusEvent(at, event string) (string, ZoneEvents) {
 	if fields, ok := strings.CutPrefix(event, "zone "); ok {
 		return parseZoneLogEvent(at, fields)
 	}
