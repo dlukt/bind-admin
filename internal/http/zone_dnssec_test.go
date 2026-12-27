@@ -48,7 +48,9 @@ case "$*" in
   printf '%%s\n' 'name: example.test.' 'type: primary' 'serial: 40' 'secure: yes' ;;
 'dnssec -status example.test. IN internal')
   printf '%%s\n' 'dnssec-policy: fixture' 'current time:  Sun Dec 27 01:33:58 2026' \
-    'key: 12000 (ECDSAP256SHA256), KSK' '  published: yes' '  key signing: yes' \
+    'key: 12000 (ECDSAP256SHA256), KSK' '  published: no' '  key signing: no' \
+    '  Key has been removed from the zone' '  - goal: hidden' '  - ds: unretentive' \
+    'key: 12001 (ECDSAP256SHA256), KSK' '  published: yes' '  key signing: yes' \
     '  - goal: hidden' '  - ds: omnipresent' \
     'key: 12000 (ED25519), ZSK' '  published: yes' '  zone signing: yes' '  - goal: omnipresent' ;;
 'signing -list example.test. IN internal')
@@ -100,6 +102,8 @@ esac
 	assertBindResponse(t, post(withdrawal, adminToken, adminCSRF), http.StatusBadRequest, nil, nil)
 	form.Set("confirm", "yes")
 	form.Set("key", "12000/15")
+	assertBindResponse(t, post(withdrawal, adminToken, adminCSRF), http.StatusConflict, []string{"eligible keys have changed"}, nil)
+	form.Set("key", "12001/13")
 	assertBindResponse(t, post(withdrawal, adminToken, adminCSRF), http.StatusConflict, []string{"eligible keys have changed"}, nil)
 	form.Set("key", "12000/13")
 	form.Set("policy", "old-policy")

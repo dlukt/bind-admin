@@ -210,8 +210,7 @@ view "public" {
 	})()`, publishForm, key, id.View, layouts.ZoneDNSSECOperationPath+string(bind.DNSSECStep)))
 	chrome.wait(`window.dnssecPrerequisitesVerified === true`)
 	confirmDNSSECInBrowser(chrome, bind.DNSSECDSPublished, id, key, "independently verifying")
-	chrome.wait(`document.querySelector('[aria-labelledby=zone-dnssec-title] table')?.textContent.includes('Propagating')
-		&& !document.querySelector('#dnssec-key-ds-published')`)
+	chrome.wait(`document.querySelector('[aria-labelledby=zone-dnssec-title] table')?.textContent.includes('Propagating')`)
 	keys, err = instance.DNSSECKeyStatus(t.Context(), zone)
 	if err != nil || len(keys.Keys) != 1 || keys.Keys[0].DSState != "rumoured" {
 		t.Fatalf("BIND did not observe the selected key's DS publication: %+v, %v", keys, err)

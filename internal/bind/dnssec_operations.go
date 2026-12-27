@@ -139,9 +139,11 @@ func (key DNSSECKeyState) allowsDNSSECOperation(action DNSSECOperation) bool {
 		active := key.ZoneSigning != nil && *key.ZoneSigning || key.Role == "KSK" && key.KeySigning != nil && *key.KeySigning
 		return published && active && key.Goal == "omnipresent" && key.Rollover != "due"
 	case DNSSECDSPublished:
-		return delegationKey && published && key.Goal == "omnipresent" && key.DSState == "hidden"
+		// An unconfirmed DS can already be in the rumoured state.
+		return delegationKey && published && key.Goal == "omnipresent" && (key.DSState == "hidden" || key.DSState == "rumoured")
 	case DNSSECDSWithdrawn:
-		return delegationKey && key.Goal == "hidden" && (key.DSState == "omnipresent" || key.DSState == "rumoured")
+		// BIND waits in the unretentive state for confirmation from the parent.
+		return delegationKey && key.Goal == "hidden" && key.DSState == "unretentive"
 	default:
 		return false
 	}

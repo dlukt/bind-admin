@@ -319,6 +319,12 @@ func workflowBINDConfig(t *testing.T, dir string) bind.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("BIND_TEST_VARIANT") == "isc" {
+		cfg.Tools.Named = "/usr/local/sbin/named"
+		cfg.Tools.CheckConf = "/usr/local/bin/named-checkconf"
+		cfg.Tools.CheckZone = "/usr/local/bin/named-checkzone"
+		cfg.Tools.RNDC = "/usr/local/sbin/rndc"
+	}
 	return cfg
 }
 
