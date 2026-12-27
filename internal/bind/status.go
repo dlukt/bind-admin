@@ -78,6 +78,7 @@ type ZoneStatus struct {
 	Expires      time.Time
 	Signed       bool
 	InlineSigned *bool
+	Dynamic      *bool
 	KeyMode      string
 	NextKeyEvent time.Time
 }
@@ -175,6 +176,7 @@ func readZoneStatus(output string, zone Zone) (ZoneStatus, error) {
 		Expires:      statusTime(fields["expires"]),
 		Signed:       *signed,
 		InlineSigned: statusBool(fields["inline signing"]),
+		Dynamic:      statusBool(fields["dynamic"]),
 		KeyMode:      keyMode,
 		NextKeyEvent: statusTime(fields["next key event"]),
 	}, nil

@@ -87,6 +87,7 @@ type Draft struct {
 	retainedMasters map[string]bool
 	transferFiles   map[string]bool
 	serials         []draftSOASerial
+	dnsUpdate       *dynamicUpdate
 }
 
 // BaseRevisions contains both edited files and files used as input when
@@ -99,6 +100,7 @@ type DraftPreview struct {
 	ConfigPath          string
 	ResponsePolicyZones []ZoneID
 	Files               []DraftDiff
+	RRsetDiff           *DraftDiff
 	Views               []DraftView
 	Zones               []DraftZone
 	Reconfigure         bool
@@ -120,6 +122,8 @@ type DraftZone struct {
 	SerialRelevant bool
 }
 
+func (p DraftPreview) HasChanges() bool { return len(p.Files) != 0 || p.RRsetDiff != nil }
+
 func (d *Draft) Preview() DraftPreview {
 	preview := d.preview
 	preview.Files = slices.Clone(preview.Files)
@@ -127,6 +131,9 @@ func (d *Draft) Preview() DraftPreview {
 	preview.Zones = slices.Clone(preview.Zones)
 	preview.ResponsePolicyZones = slices.Clone(preview.ResponsePolicyZones)
 	preview.Reload = slices.Clone(preview.Reload)
+	if preview.RRsetDiff != nil {
+		preview.RRsetDiff = new(*preview.RRsetDiff)
+	}
 	for i := range preview.Zones {
 		zone := &preview.Zones[i]
 		if zone.ActiveSerial != nil {
@@ -175,9 +182,25 @@ func (b *Instance) ProposeDraft(ctx context.Context, changes ...DraftChange) (*D
 	if err != nil {
 		return nil, err
 	}
-	inv, err := b.Inventory(ctx)
+	scan, err := b.scanConfig(ctx)
 	if err != nil {
 		return nil, err
+	}
+	inv, err := scan.inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, plan := range plans {
+		if plan.Declaration != "" || len(plan.RRsets) == 0 {
+			continue
+		}
+		zone, dynamic := inv.dynamicPrimary(plan.Zone)
+		if dynamic {
+			if len(plans) != 1 {
+				return nil, ErrDynamicDraft
+			}
+			return b.proposeDynamicDraft(ctx, scan, inv, zone, plan.DraftChange)
+		}
 	}
 	builder := draftBuilder{
 		instance: b, inventory: inv, bases: make(map[string]FileRevision),

@@ -93,7 +93,7 @@ func (h *handler) zoneDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	section := layouts.ZonesSection()
 	data := h.zoneDetailsData(r, inventory, zone)
-	if zone.IsStaticPrimary() || zone.Type == namedzone.ZoneSecondary {
+	if zone.IsStaticPrimary() || zone.IsDynamicPrimary() || zone.Type == namedzone.ZoneSecondary {
 		records := h.zoneRecordsData(r, inventory, zone, term, number)
 		data.Records = &records
 	}
